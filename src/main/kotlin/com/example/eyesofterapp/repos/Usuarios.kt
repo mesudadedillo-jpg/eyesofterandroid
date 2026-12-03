@@ -50,6 +50,11 @@ data class Usuario(
     val planteles: List<Int> = emptyList(),
     /** Tiene activa la verificación en dos pasos (se configura en el portal). */
     val dosPasos: Boolean = false,
+    /**
+     * Cuenta creada por el tutor en la app que todavía no confirma su correo con el código.
+     * No puede iniciar sesión (ni aquí ni en el portal) hasta confirmarlo. Ver VerificacionCorreo.
+     */
+    val correoPorVerificar: Boolean = false,
 ) {
     val esPersonal: Boolean get() = rol == RolesIdentity.DIRECCION || rol == RolesIdentity.ENFERMERIA
 
@@ -74,7 +79,8 @@ data class Usuario(
 class Credenciales(val usuario: Usuario, val passwordHash: String?, val bloqueadaHasta: Instant?, val bloqueoHabilitado: Boolean)
 
 /**
- * Cuentas de Identity. El servidor NO crea cuentas: las crea Dirección en el portal.
+ * Cuentas de Identity. Las crea Dirección en el portal; la única excepción es la cuenta de
+ * tutor que se registra desde la app (seguridad/RegistroTutores.kt), siempre con el rol Tutor.
  * El bloqueo tras intentos fallidos usa las MISMAS columnas que Identity
  * (access_failed_count, lockout_end): una cuenta bloqueada en la app también lo está en la web.
  */
@@ -83,6 +89,7 @@ class UsuarioRepository(private val db: BaseDeDatos) {
     private val select = """
         select u.id, u.email, u.nombre_completo, u.tutor_id, u.alumno_id, u.clinica_id, u.activo, u.security_stamp,
                u.password_hash, u.lockout_end, u.lockout_enabled, u.administrador_global, u.two_factor_enabled,
+               u.correo_por_verificar,
                array(select up.plantel_id from usuario_planteles up where up.usuario_id = u.id order by up.plantel_id) as planteles,
                (select r.name from asp_net_user_roles ur join asp_net_roles r on r.id = ur.role_id where ur.user_id = u.id order by r.name limit 1) as rol
         from asp_net_users u
@@ -93,6 +100,7 @@ class UsuarioRepository(private val db: BaseDeDatos) {
         rol = rs.getString("rol") ?: "", tutorId = rs.entero("tutor_id"), alumnoId = rs.entero("alumno_id"),
         clinicaId = rs.entero("clinica_id"), activo = rs.getBoolean("activo"), sello = rs.getString("security_stamp"),
         administradorGlobal = rs.getBoolean("administrador_global"), dosPasos = rs.getBoolean("two_factor_enabled"),
+        correoPorVerificar = rs.getBoolean("correo_por_verificar"),
         planteles = (rs.getArray("planteles")?.array as? Array<*>)?.map { (it as Number).toInt() }.orEmpty(),
     )
 

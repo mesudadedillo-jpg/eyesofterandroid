@@ -16,6 +16,12 @@ interface EnvioCodigos {
     val smsDisponible: Boolean
     suspend fun correo(email: String, nombre: String, codigo: String): Boolean
     suspend fun sms(numero: String, texto: String): Boolean
+
+    /** Código para confirmar el correo de una cuenta creada en la app (registro de tutores). */
+    suspend fun verificacion(email: String, nombre: String, codigo: String): Boolean
+
+    /** Correo sin código, por ejemplo "ya tienes una cuenta". */
+    suspend fun aviso(email: String, asunto: String, texto: String): Boolean
 }
 
 /**
@@ -52,6 +58,24 @@ class EnvioCodigosReal(
         }
     }
 
+    override suspend fun verificacion(email: String, nombre: String, codigo: String): Boolean =
+        aviso(email, "EYESOFTER: confirma tu correo", textoVerificacion(nombre, codigo))
+
+    override suspend fun aviso(email: String, asunto: String, texto: String): Boolean {
+        if (enviador == null) {
+            log.warn("No se envió el correo \"$asunto\": falta BREVO_API_KEY (o RESEND_API_KEY) y CORREO_REMITENTE")
+            return false
+        }
+        return try {
+            val error = enviador.enviar(email, asunto, texto)
+            if (error != null) log.error("No se envió el correo \"$asunto\": $error")
+            error == null
+        } catch (e: Exception) {
+            log.error("Falló el correo \"$asunto\"", e)
+            false
+        }
+    }
+
     override suspend fun sms(numero: String, texto: String): Boolean {
         if (!smsDisponible) return false
         return try {
@@ -79,5 +103,14 @@ class EnvioCodigosReal(
             "Hola, $nombre:\n\nTu código para crear una contraseña nueva en EYESOFTER es:\n\n    $codigo\n\n" +
                 "Escríbelo en la app o en el portal. Vence en 10 minutos.\n\n" +
                 "Si no lo pediste, ignora este correo: tu contraseña no cambia. Nadie de la escuela te pedirá este código."
+
+        /**
+         * Mismo texto que VerificacionCorreo.HtmlCorreo del portal, pero en texto plano
+         * (EnviadorCorreo solo manda texto).
+         */
+        fun textoVerificacion(nombre: String, codigo: String) =
+            "Hola, $nombre:\n\nGracias por crear tu cuenta de tutor en EYESOFTER. Tu código para confirmar tu correo es:\n\n    $codigo\n\n" +
+                "Escríbelo en la app o en el portal. Vence en 15 minutos.\n\n" +
+                "Si tú no creaste esta cuenta, ignora este correo. Nadie de la escuela te pedirá este código."
     }
 }

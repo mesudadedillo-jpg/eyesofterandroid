@@ -20,7 +20,10 @@ import com.example.eyesofterapp.repos.ExpedienteRepository
 import com.example.eyesofterapp.repos.NotificacionRepository
 import com.example.eyesofterapp.repos.UsuarioRepository
 import com.example.eyesofterapp.seguridad.CifradoDatos
+import com.example.eyesofterapp.repos.SolicitudAlumnoRepository
 import com.example.eyesofterapp.seguridad.RecuperacionPassword
+import com.example.eyesofterapp.seguridad.RegistroTutores
+import com.example.eyesofterapp.seguridad.VerificacionCorreo
 import com.example.eyesofterapp.seguridad.Vinculaciones
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -79,12 +82,21 @@ class Servicios(
     /** Nombres de los canales que sí quedaron configurados ("push", "correo"). Los muestra /salud. */
     val canalesActivos: List<String> = listaCanales.map { it.nombre }
 
+    /** Envío directo de códigos (recuperación y verificación de correo). Las pruebas pasan uno falso. */
+    private val envio: EnvioCodigos =
+        envioCodigos ?: EnvioCodigosReal({ http }, correo, config.twilioSid, config.twilioToken, config.twilioNumero, config.smsPrefijoPais)
+
     /** "¿Olvidaste tu contraseña?": código al correo o por SMS (misma tabla y reglas que el portal). */
-    val recuperacion = RecuperacionPassword(
-        db, usuarios, cifrado, auditoria,
-        envioCodigos ?: EnvioCodigosReal({ http }, correo, config.twilioSid, config.twilioToken, config.twilioNumero, config.smsPrefijoPais),
-        reloj,
-    )
+    val recuperacion = RecuperacionPassword(db, usuarios, cifrado, auditoria, envio, reloj)
+
+    /** Código para confirmar el correo de las cuentas que los tutores crean en la app. */
+    val verificacion = VerificacionCorreo(db, usuarios, cifrado, auditoria, envio, reloj)
+
+    /** Registro de tutores desde la app (siempre con el rol Tutor). */
+    val registro = RegistroTutores(db, usuarios, verificacion, envio, config.versionAviso, reloj)
+
+    /** Altas de alumnos que piden los tutores; Dirección las aprueba en el portal. */
+    val solicitudesAlumno = SolicitudAlumnoRepository(db)
 
     val despachador = Despachador(notificaciones, usuarios, listaCanales, reloj)
 

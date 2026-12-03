@@ -90,6 +90,15 @@ suspend fun autenticar(servicios: Servicios, usuario: String, password: String, 
     }
     if (!u.activo) return Autenticacion.Fallida(HttpStatusCode.Forbidden, "Tu cuenta está desactivada. Comunícate con la escuela.")
     if (u.rolApp == "DESCONOCIDO") return Autenticacion.Fallida(HttpStatusCode.Forbidden, "Tu cuenta no tiene un rol asignado. Comunícate con la escuela.")
+    // Cuenta creada en la app que aún no confirma su correo. Solo se dice aquí, DESPUÉS de comprobar
+    // la contraseña: con una contraseña equivocada se responde el 401 de siempre y nadie puede
+    // averiguar qué correos tienen cuenta. Se manda un código nuevo (si el límite lo permite) y la
+    // app abre "Confirma tu correo" al ver la clave CORREO_POR_VERIFICAR.
+    if (u.correoPorVerificar) {
+        servicios.usuarios.registrarExito(u.id)
+        servicios.verificacion.enviar(u, ip)
+        return Autenticacion.Fallida(HttpStatusCode.Forbidden, "Confirma tu correo con el código que te enviamos.", "CORREO_POR_VERIFICAR")
+    }
     // Verificación en dos pasos: con una contraseña robada no basta.
     if (u.dosPasos) {
         if (codigo.isNullOrBlank())

@@ -24,6 +24,7 @@ fun Application.configureRouting(servicios: Servicios) {
         rateLimit(LIMITE_ACCESO) {
             authRoutes(servicios)           // POST /api/login
             recuperacionRoutes(servicios)   // POST /api/recuperar/solicitar, /api/recuperar/restablecer
+            registroRoutes(servicios)       // /api/registro, /api/registro/planteles, /verificar, /reenviar (tutores)
             vinculacionRoutes(servicios)    // POST /api/escritorio/vinculaciones (el escritorio pide código)
             vinculacionFormularioRoutes(servicios) // POST /escritorio/vincular (navegador: login y aprobar)
             authenticate(AUTH_APP, optional = true) {
@@ -42,6 +43,7 @@ fun Application.configureRouting(servicios: Servicios) {
             dispositivosRoutes(servicios)   // /api/dispositivos
             tamizajesRoutes(servicios)      // /api/tamizajes...
             comprobantesRoutes(servicios)   // /api/comprobantes...
+            solicitudesAlumnoRoutes(servicios) // /api/solicitudes-alumno (el tutor pide el alta de su alumno)
         }
     }
 }

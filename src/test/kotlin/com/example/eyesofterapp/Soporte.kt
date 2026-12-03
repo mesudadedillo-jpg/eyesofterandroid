@@ -122,6 +122,12 @@ object BasePrueba {
         listOf("tutor@eyesofter.mx", "tutor2@eyesofter.mx", "tutor3@eyesofter.mx").forEach {
             c.ejecutar("insert into consentimientos (usuario_id, version_aviso, aceptado_en, medio) values (?, ?, ?, 'web')", idDe(it), VERSION_AVISO, ahora.minus(1, ChronoUnit.DAYS))
         }
+        // Los datos de arriba llevan Id fijo ("overriding system value"), que no mueve el contador
+        // de la tabla. Se adelanta para que lo que creen las pruebas (por ejemplo un tutor que se
+        // registra desde la app) no choque con esos Id.
+        listOf("planteles", "campanas", "tutores", "alumnos", "clinicas").forEach {
+            c.createStatement().use { st -> st.execute("select setval(pg_get_serial_sequence('$it', 'id'), (select max(id) from $it))") }
+        }
     }
 
     private fun cuenta(c: Connection, email: String, nombre: String, rol: String, tutorId: Int? = null, alumnoId: Int? = null, clinicaId: Int? = null,
@@ -181,6 +187,15 @@ class EnvioFalso(override var smsDisponible: Boolean = false) : EnvioCodigos {
 
     override suspend fun sms(numero: String, texto: String): Boolean {
         envios += Envio("sms", numero, Regex("\\d{6}").find(texto)!!.value); return true
+    }
+
+    override suspend fun verificacion(email: String, nombre: String, codigo: String): Boolean {
+        envios += Envio("verificacion", email, codigo); return true
+    }
+
+    /** Los avisos no llevan código: se anota el asunto en su lugar. */
+    override suspend fun aviso(email: String, asunto: String, texto: String): Boolean {
+        envios += Envio("aviso", email, asunto); return true
     }
 }
 
