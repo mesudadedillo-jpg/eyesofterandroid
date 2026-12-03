@@ -114,6 +114,29 @@ class UsuarioRepository(private val db: BaseDeDatos) {
 
     suspend fun porId(id: String): Usuario? = db.leer { c -> c.uno("$select where u.id = ?", id, fila = ::usuario) }
 
+    /** Igual que [credenciales] pero por Id (lo usa el inicio con Google para revisar el bloqueo). */
+    suspend fun credencialesPorId(id: String): Credenciales? = db.leer { c ->
+        c.uno("$select where u.id = ?", id) { rs ->
+            Credenciales(usuario(rs), rs.getString("password_hash"), rs.instante("lockout_end"), rs.getBoolean("lockout_enabled"))
+        }
+    }
+
+    /** Cuenta vinculada con esa cuenta de Google ("sub" del token), en la MISMA tabla que usa el portal. */
+    suspend fun idPorLoginExterno(proveedor: String, clave: String): String? = db.leer { c ->
+        c.uno("select user_id from asp_net_user_logins where login_provider = ? and provider_key = ?", proveedor, clave) { it.getString(1) }
+    }
+
+    /** ¿La cuenta ya tiene vinculada una cuenta de ese proveedor? */
+    suspend fun tieneLoginExterno(usuarioId: String, proveedor: String): Boolean = db.leer { c ->
+        c.uno("select 1 from asp_net_user_logins where user_id = ? and login_provider = ?", usuarioId, proveedor) { true } ?: false
+    }
+
+    /** Vincula la cuenta de Google. false si otra petición ya ocupó esa cuenta de Google. */
+    suspend fun agregarLoginExterno(usuarioId: String, proveedor: String, clave: String, nombreVisible: String): Boolean = db.transaccion { c ->
+        c.ejecutar("insert into asp_net_user_logins (login_provider, provider_key, provider_display_name, user_id) values (?, ?, ?, ?) on conflict do nothing",
+            proveedor, clave, nombreVisible, usuarioId) == 1
+    }
+
     /** Clave de la app autenticadora que guardó Identity al activar la verificación en dos pasos. */
     suspend fun claveAutenticador(id: String): String? = db.leer { c ->
         c.uno("select value from asp_net_user_tokens where user_id = ? and login_provider = '[AspNetUserStore]' and name = 'AuthenticatorKey'", id) { it.getString(1) }

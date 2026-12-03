@@ -25,6 +25,9 @@ import com.example.eyesofterapp.seguridad.RecuperacionPassword
 import com.example.eyesofterapp.seguridad.RegistroTutores
 import com.example.eyesofterapp.seguridad.VerificacionCorreo
 import com.example.eyesofterapp.seguridad.Vinculaciones
+import com.example.eyesofterapp.seguridad.AccesoGoogle
+import com.example.eyesofterapp.seguridad.VerificadorGoogle
+import com.example.eyesofterapp.seguridad.VerificadorGoogleReal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -44,6 +47,8 @@ class Servicios(
     val reloj: () -> Instant = Instant::now,
     /** Las pruebas pasan uno falso que anota los códigos en vez de mandarlos. */
     envioCodigos: EnvioCodigos? = null,
+    /** Las pruebas pasan uno falso para no llamar a Google. null = el real (si hay GOOGLE_CLIENT_IDS). */
+    verificadorGoogle: VerificadorGoogle? = null,
 ) {
     private val log = LoggerFactory.getLogger(Servicios::class.java)
 
@@ -97,6 +102,10 @@ class Servicios(
 
     /** Altas de alumnos que piden los tutores; Dirección las aprueba en el portal. */
     val solicitudesAlumno = SolicitudAlumnoRepository(db)
+
+    /** "Iniciar sesión con Google" de la app y el escritorio (mismas reglas y tabla que el portal). */
+    val accesoGoogle = AccesoGoogle(this, usuarios, auditoria, envio,
+        verificadorGoogle ?: config.googleClientIds.takeIf { it.isNotEmpty() }?.let { VerificadorGoogleReal(it) })
 
     val despachador = Despachador(notificaciones, usuarios, listaCanales, reloj)
 

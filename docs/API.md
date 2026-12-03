@@ -61,7 +61,7 @@ En producción solo HTTPS (TLS 1.2+, lo pone Railway; C-RC-03). La app de releas
 
 | Quién | Cómo | Rutas |
 |---|---|---|
-| Nadie | — | `GET /`, `GET /salud`, `POST /api/login`, `GET /opticas/cercanas`, `GET /api/clinicas`, `POST /api/reportes` |
+| Nadie | — | `GET /`, `GET /salud`, `POST /api/login`, `POST /api/login/google`, `GET /opticas/cercanas`, `GET /api/clinicas`, `POST /api/reportes` |
 | La app (con sesión) | `Authorization: Bearer <token>` con el `token` del login | Todo lo demás bajo `/api/` |
 | Nadie (vinculación) | — | `POST /api/escritorio/vinculaciones`, `POST /api/escritorio/vinculaciones/estado`, `GET/POST /escritorio/vincular` (página web) |
 | Equipo de escritorio vinculado | `Authorization: Bearer <token del equipo>` (§13). **No** sirve el token de la app, ni el del equipo en las rutas de la app | Resto de `/api/escritorio/...` |
@@ -209,6 +209,24 @@ manda nada y hay que usar el correo. Sin SMS configurado, a quien escribe su cel
 - Al cambiarla se renueva el `security_stamp`: **se cierran las sesiones abiertas** en la app y en el portal,
   y se quita el bloqueo por intentos fallidos.
 - **No quita la verificación en dos pasos**: el personal sigue necesitando su app autenticadora para entrar.
+
+### 3.1 `POST /api/login/google` (Iniciar sesión con Google)
+
+La app Android y el escritorio obtienen de Google un **ID token** (JWT firmado por Google) y lo mandan aquí:
+
+```json
+{ "idToken": "eyJhbGciOiJSUzI1NiIs...", "codigo": "123456" }
+```
+
+- El servidor revisa firma, emisor, vencimiento y que el token sea para uno de los IDs de
+  cliente de `GOOGLE_CLIENT_IDS` (separados por coma: el de la web, que también usa Android,
+  y el del escritorio). Sin esa variable responde **503** `GOOGLE_NO_CONFIGURADO`.
+- Mismas reglas que el portal y la MISMA tabla `asp_net_user_logins` (proveedor `Google`):
+  la primera vez vincula por correo verificado, después reconoce por `sub`; no crea cuentas.
+- Respuestas: **200** igual que `/api/login`; **401** `GOOGLE_TOKEN_INVALIDO`;
+  **403** `GOOGLE_SIN_CUENTA`, `GOOGLE_CORREO_NO_VERIFICADO`, `GOOGLE_SIN_CORREO`,
+  `GOOGLE_CUENTA_DESACTIVADA`, `GOOGLE_OTRA_CUENTA_GOOGLE`, `GOOGLE_DE_OTRA_CUENTA`;
+  y los mismos 401/403/429 de `/api/login` (`REQUIERE_2FA`, bloqueo, etc.).
 
 ## 4. Aviso de privacidad (C-RC-08, C-RS-07) 🔒
 

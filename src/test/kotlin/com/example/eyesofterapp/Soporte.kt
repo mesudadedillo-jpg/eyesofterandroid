@@ -169,9 +169,9 @@ class RelojFalso(var ahora: Instant = Instant.now().truncatedTo(ChronoUnit.MILLI
 
 /** Servicios sobre la base de prueba recién reiniciada. */
 fun serviciosPrueba(reloj: RelojFalso = RelojFalso(), canales: List<CanalNotificacion> = emptyList(), config: Configuracion = configPrueba(),
-                    envio: EnvioFalso = EnvioFalso()): Servicios {
+                    envio: EnvioFalso = EnvioFalso(), verificadorGoogle: com.example.eyesofterapp.seguridad.VerificadorGoogle? = null): Servicios {
     BasePrueba.reiniciar(reloj.ahora)
-    return Servicios(config, db = BasePrueba.db, canales = { canales }, reloj = { reloj.ahora }, envioCodigos = envio)
+    return Servicios(config, db = BasePrueba.db, canales = { canales }, reloj = { reloj.ahora }, envioCodigos = envio, verificadorGoogle = verificadorGoogle)
 }
 
 /** No manda correos ni SMS: anota el código para que la prueba lo "lea". */

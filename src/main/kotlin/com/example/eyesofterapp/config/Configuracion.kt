@@ -74,6 +74,12 @@ data class Configuracion(
     /** Cuenta de administrador que se crea al arrancar si no existe (ADMIN_EMAIL / ADMIN_PASSWORD). */
     val adminEmail: String? = null,
     val adminPassword: String? = null,
+    /**
+     * IDs de cliente OAuth de Google aceptados en POST /api/login/google, separados por coma
+     * (GOOGLE_CLIENT_IDS): el de la web (que también usa la app Android) y el del escritorio.
+     * Vacío = Google desactivado. Si solo está GOOGLE_CLIENT_ID (el del portal), se usa ese.
+     */
+    val googleClientIds: List<String> = emptyList(),
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(Configuracion::class.java)
@@ -124,6 +130,7 @@ data class Configuracion(
                 crearEsquema = texto("CREAR_ESQUEMA")?.lowercase() != "false",
                 adminEmail = texto("ADMIN_EMAIL"),
                 adminPassword = texto("ADMIN_PASSWORD"),
+                googleClientIds = (texto("GOOGLE_CLIENT_IDS") ?: texto("GOOGLE_CLIENT_ID") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() },
             )
         }
     }

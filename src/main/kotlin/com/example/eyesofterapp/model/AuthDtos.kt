@@ -29,6 +29,14 @@ data class LoginRequestDto(
     val codigo: String? = null,
 )
 
+/** POST /api/login/google: el "ID token" que Google le dio a la app o al escritorio. */
+@Serializable
+data class LoginGoogleDto(
+    val idToken: String,
+    /** Código de 6 dígitos si la cuenta tiene verificación en dos pasos (igual que /api/login). */
+    val codigo: String? = null,
+)
+
 /** Datos públicos del usuario (nunca incluye la contraseña). */
 @Serializable
 data class UserDto(

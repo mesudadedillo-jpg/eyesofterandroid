@@ -5,6 +5,7 @@ import com.example.eyesofterapp.model.AceptarConsentimientoDto
 import com.example.eyesofterapp.model.CodigoSolicitadoDto
 import com.example.eyesofterapp.model.ConsentimientoDto
 import com.example.eyesofterapp.model.LoginRequestDto
+import com.example.eyesofterapp.model.LoginGoogleDto
 import com.example.eyesofterapp.model.LoginResponseDto
 import com.example.eyesofterapp.model.ReporteEntradaDto
 import com.example.eyesofterapp.model.ReporteRecibidoDto
@@ -43,15 +44,38 @@ fun Route.authRoutes(servicios: Servicios) {
             is Autenticacion.Correcta -> r.usuario
         }
         servicios.auditoria.registrar(u.email, "LOGIN", "Usuario", u.id, ip = call.ip())
-
-        val requiere = u.rol == RolesIdentity.TUTOR && servicios.consentimientos.aceptado(u.id, servicios.config.versionAviso) == null
-        call.respond(
-            LoginResponseDto(
-                token = servicios.tokens.crear(u),
-                user = UserDto(username = u.email, fullName = u.nombre, role = u.rolApp, id = u.id, requiereConsentimiento = requiere),
-            )
-        )
+        call.respond(respuestaLogin(servicios, u))
     }
+
+    /**
+     * POST /api/login/google {"idToken": "...", "codigo": "123456"?}
+     * La app (Android) o el escritorio inician sesión con Google por su cuenta y mandan aquí el
+     * "ID token" que Google les dio. El servidor revisa la firma de Google y busca la cuenta de
+     * EYESOFTER con las MISMAS reglas que el portal (Servicios/AccesoGoogle.cs):
+     *  - 503 GOOGLE_NO_CONFIGURADO si no hay GOOGLE_CLIENT_IDS.
+     *  - 401 GOOGLE_TOKEN_INVALIDO si el token no es de Google, ya venció o es de otra app.
+     *  - 403 con clave GOOGLE_SIN_CUENTA, GOOGLE_CORREO_NO_VERIFICADO… (ver RechazoGoogle).
+     *  - Mismos 401/403/429 que /api/login (bloqueo, desactivada, dos pasos).
+     *  - 200 con el mismo JWT que /api/login.
+     */
+    post("/api/login/google") {
+        val request = call.receive<LoginGoogleDto>()
+        val u = when (val r = servicios.accesoGoogle.autenticar(request.idToken, call.ip(), request.codigo)) {
+            is Autenticacion.Fallida -> { call.error(r.codigo, r.mensaje, r.clave); return@post }
+            is Autenticacion.Correcta -> r.usuario
+        }
+        servicios.auditoria.registrar(u.email, "LOGIN", "Usuario", u.id, detalle = "Con Google", ip = call.ip())
+        call.respond(respuestaLogin(servicios, u))
+    }
+}
+
+/** Lo que regresan los dos inicios de sesión (contraseña y Google): JWT y datos del usuario. */
+private suspend fun respuestaLogin(servicios: Servicios, u: Usuario): LoginResponseDto {
+    val requiere = u.rol == RolesIdentity.TUTOR && servicios.consentimientos.aceptado(u.id, servicios.config.versionAviso) == null
+    return LoginResponseDto(
+        token = servicios.tokens.crear(u),
+        user = UserDto(username = u.email, fullName = u.nombre, role = u.rolApp, id = u.id, requiereConsentimiento = requiere),
+    )
 }
 
 sealed interface Autenticacion {
@@ -88,6 +112,15 @@ suspend fun autenticar(servicios: Servicios, usuario: String, password: String, 
         return if (bloqueada) Autenticacion.Fallida(HttpStatusCode.TooManyRequests, "Cuenta bloqueada por intentos fallidos. Intenta de nuevo en ${servicios.config.loginBloqueoMin} min.")
         else Autenticacion.Fallida(HttpStatusCode.Unauthorized, "Credenciales inválidas")
     }
+    return revisarCuenta(servicios, u, ip, codigo)
+}
+
+/**
+ * Revisiones que se hacen DESPUÉS de saber quién es la persona (por contraseña o por Google):
+ * cuenta activa, con rol, correo confirmado y verificación en dos pasos.
+ */
+suspend fun revisarCuenta(servicios: Servicios, u: Usuario, ip: String, codigo: String?): Autenticacion {
+    val ahora = servicios.reloj()
     if (!u.activo) return Autenticacion.Fallida(HttpStatusCode.Forbidden, "Tu cuenta está desactivada. Comunícate con la escuela.")
     if (u.rolApp == "DESCONOCIDO") return Autenticacion.Fallida(HttpStatusCode.Forbidden, "Tu cuenta no tiene un rol asignado. Comunícate con la escuela.")
     // Cuenta creada en la app que aún no confirma su correo. Solo se dice aquí, DESPUÉS de comprobar

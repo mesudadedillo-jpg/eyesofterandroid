@@ -22,7 +22,7 @@ fun Application.configureRouting(servicios: Servicios) {
         saludRoutes(servicios)              // GET /salud
         opticasRoutes(servicios)            // GET /opticas/cercanas, GET /api/clinicas
         rateLimit(LIMITE_ACCESO) {
-            authRoutes(servicios)           // POST /api/login
+            authRoutes(servicios)           // POST /api/login, POST /api/login/google
             recuperacionRoutes(servicios)   // POST /api/recuperar/solicitar, /api/recuperar/restablecer
             registroRoutes(servicios)       // /api/registro, /api/registro/planteles, /verificar, /reenviar (tutores)
             vinculacionRoutes(servicios)    // POST /api/escritorio/vinculaciones (el escritorio pide código)
