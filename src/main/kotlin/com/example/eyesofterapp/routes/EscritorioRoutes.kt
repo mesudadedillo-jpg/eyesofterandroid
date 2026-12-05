@@ -26,9 +26,18 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import com.example.eyesofterapp.model.AlumnoAltaEscritorioDto
+import com.example.eyesofterapp.model.AlumnoAltaRespuestaDto
+import com.example.eyesofterapp.repos.AlumnoEntrante
+import com.example.eyesofterapp.repos.Curp
+import com.example.eyesofterapp.repos.ResultadoAlta
+import com.example.eyesofterapp.repos.TutorEntrante
 import java.time.LocalDate
+import java.time.Period
 
 private val AGUDEZA = Regex("^20/\\d{1,3}$")
+private val TELEFONO = Regex("^\\d{10}$")
+private val CORREO = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 /**
  * API del sistema de escritorio EYESOFTER (C-RFN-02, C-RI-01).
@@ -42,6 +51,8 @@ private val AGUDEZA = Regex("^20/\\d{1,3}$")
  *                                    reintentar sin miedo a duplicar (C-RFNN-03).
  *  POST /api/escritorio/incidencias  El escritorio avisa que lleva tiempo sin poder sincronizar:
  *                                    se alerta a Enfermería (C-RFNN-03).
+ *  POST /api/escritorio/alumnos     Registrar en el portal al alumno capturado en el escritorio (por
+ *                                    CURP; el tutor es opcional). Si ya existe, solo completa CURP/tutor.
  *  GET  /api/escritorio/alumnos?q=   Buscar (mín. 3 letras) para validar la matrícula. Solo alumnos de
  *                                    las escuelas de la cuenta que vinculó el equipo (C-RE-01).
  *  GET  /api/escritorio/equipo       ¿Sigue vinculado? ¿Quién lo autorizó?
@@ -55,9 +66,11 @@ fun Route.escritorioRoutes(servicios: Servicios) {
         val hoy = com.example.eyesofterapp.repos.ExpedienteRepository.hoy(servicios.reloj())
         val od = e.agudezaOjoDerecho?.trim()?.ifBlank { null }
         val oi = e.agudezaOjoIzquierdo?.trim()?.ifBlank { null }
+        val curp = Curp.normalizar(e.curp).ifBlank { null }
         val problema = when {
             e.folio.isBlank() || e.folio.trim().length > 40 -> "folio es obligatorio (hasta 40 caracteres)"
-            e.matricula.isBlank() -> "matricula es obligatoria"
+            e.matricula.isBlank() && curp == null -> "matricula o curp es obligatoria"
+            e.matricula.isBlank() && !Curp.esValida(curp) -> Curp.MENSAJE_FORMATO
             semaforo == null -> "semaforo debe ser VERDE, AMARILLO o ROJO"
             fecha == null -> "fecha debe tener el formato AAAA-MM-DD"
             fecha.isAfter(hoy.plusDays(1)) -> "La fecha del tamizaje no puede ser futura"
@@ -70,8 +83,15 @@ fun Route.escritorioRoutes(servicios: Servicios) {
             call.error(HttpStatusCode.BadRequest, problema)
             return@post
         }
+        // Sin matrícula: se busca por CURP entre los alumnos de las escuelas del equipo.
+        val matricula = e.matricula.trim().ifBlank { servicios.altaAlumnos.matriculaPorCurp(curp!!, equipo.usuario.alcance) }
+        if (matricula == null) {
+            call.error(HttpStatusCode.UnprocessableEntity,
+                "No hay ningún alumno con la CURP $curp en las escuelas de este equipo. Regístralo (POST /api/escritorio/alumnos) y vuelve a enviar.", "ALUMNO_DESCONOCIDO")
+            return@post
+        }
         val r = servicios.expedientes.ingestar(
-            TamizajeEntrante(e.folio.trim(), e.matricula.trim(), fecha!!, semaforo!!, od, oi, e.observaciones?.trim()?.ifBlank { null }),
+            TamizajeEntrante(e.folio.trim(), matricula, fecha!!, semaforo!!, od, oi, e.observaciones?.trim()?.ifBlank { null }),
             servicios.reloj(),
             enviadoPor = equipo.usuario.email,
             // El equipo hereda las escuelas de la cuenta que lo vinculó (C-RE-01).
@@ -112,6 +132,60 @@ fun Route.escritorioRoutes(servicios: Servicios) {
         }
         servicios.despachador.despertar()
         call.respond(HttpStatusCode.Created, mapOf("enfermeriaAvisada" to avisados))
+    }
+
+    post("/api/escritorio/alumnos") {
+        val equipo = call.equipoVinculado(servicios) ?: return@post
+        val e = call.receive<AlumnoAltaEscritorioDto>()
+        val curp = Curp.normalizar(e.curp)
+        val fechaCurp = Curp.fechaNacimiento(curp)
+        val fecha = e.fechaNacimiento?.trim()?.ifBlank { null }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: fechaCurp
+        val nivel = listOf("Primaria", "Secundaria").firstOrNull { it.equals(e.nivel.trim(), ignoreCase = true) }
+        val grupo = e.grupo.trim().uppercase()
+        val matricula = e.matricula?.trim()?.uppercase()?.ifBlank { null }
+        val hoy = ExpedienteRepository.hoy(servicios.reloj())
+        val t = e.tutor?.let {
+            TutorEntrante(it.nombre.trim(), it.apellidos.trim(), it.telefono.filter(Char::isDigit), it.correo?.trim()?.lowercase()?.ifBlank { null },
+                it.parentesco?.trim()?.ifBlank { null }?.take(30) ?: "Tutor")
+        }
+        // Mismas reglas que el formulario del portal (Models/Alumno.cs y Models/Tutor.cs).
+        val problema = when {
+            !Curp.esValida(curp) -> Curp.MENSAJE_FORMATO
+            e.nombre.trim().length !in 2..80 -> "El nombre debe tener entre 2 y 80 caracteres."
+            e.apellidos.trim().length !in 2..100 -> "Los apellidos deben tener entre 2 y 100 caracteres."
+            fecha == null -> "fechaNacimiento debe tener el formato AAAA-MM-DD"
+            fechaCurp != null && fecha != fechaCurp -> "La fecha de nacimiento no coincide con la CURP (la CURP dice $fechaCurp)."
+            Period.between(fecha, hoy).years !in 5..17 -> "La edad del alumno debe estar entre 5 y 17 años."
+            nivel == null -> "nivel debe ser Primaria o Secundaria"
+            e.grado !in 1..(if (nivel == "Secundaria") 3 else 6) -> "El grado no corresponde al nivel."
+            !Regex("^[A-F]$").matches(grupo) -> "El grupo debe ser una letra de la A a la F."
+            t != null && (t.nombre.length !in 2..80 || t.apellidos.length !in 2..100) -> "Escribe nombre y apellidos del tutor."
+            t != null && !TELEFONO.matches(t.telefono) -> "El teléfono del tutor debe tener 10 dígitos."
+            t?.correo != null && (t.correo.length > 120 || !CORREO.matches(t.correo)) -> "El correo del tutor no es válido."
+            else -> null
+        }
+        if (problema != null) {
+            call.error(HttpStatusCode.BadRequest, problema)
+            return@post
+        }
+        val r = servicios.altaAlumnos.registrar(
+            AlumnoEntrante(curp, e.nombre.trim(), e.apellidos.trim(), fecha!!, nivel!!, e.grado, grupo, e.usaLentes, matricula, e.plantelId, t),
+            equipo.usuario.alcance, equipo.usuario.email,
+        )
+        when (r) {
+            ResultadoAlta.DeOtraEscuela -> call.error(HttpStatusCode.Conflict,
+                "Esa CURP ya está registrada en otra escuela. Si el alumno se cambió, pide a esa escuela que lo dé de baja.", "CURP_EN_OTRA_ESCUELA")
+            ResultadoAlta.EscuelaAmbigua -> call.error(HttpStatusCode.Conflict,
+                "La cuenta de este equipo ve varias escuelas: indica plantelId o vincula el equipo con una cuenta de una sola escuela.", "ESCUELA_AMBIGUA")
+            ResultadoAlta.MatriculaInvalida -> call.error(HttpStatusCode.BadRequest,
+                "La matrícula debe tener de 6 a 12 letras mayúsculas o números. Déjala vacía para que se genere sola.")
+            ResultadoAlta.MatriculaOcupada -> call.error(HttpStatusCode.Conflict,
+                "La matrícula $matricula ya es de otro alumno en esta escuela. Déjala vacía para que se genere sola.", "MATRICULA_OCUPADA")
+            is ResultadoAlta.Listo -> {
+                val alumno = servicios.expedientes.alumnoEscritorio(r.alumnoId)!!
+                call.respond(if (r.creado) HttpStatusCode.Created else HttpStatusCode.OK, AlumnoAltaRespuestaDto(alumno.toDto(), r.creado, r.tutorAsignado))
+            }
+        }
     }
 
     get("/api/escritorio/alumnos") {
@@ -177,5 +251,5 @@ private suspend fun ApplicationCall.equipoVinculado(servicios: Servicios): Sesio
 
 private fun ExpedienteRepository.AlumnoEscritorio.toDto() = AlumnoEscritorioDto(
     matricula, nombre, apellidos, nivel, grado, grupo, fechaNacimiento?.toString(), usaLentes,
-    tutorNombre, tutorTelefono, tutorCorreo, tutorParentesco, ultimoTamizaje?.toString(), ultimoSemaforo, casoAbierto, accesoApp,
+    tutorNombre, tutorTelefono, tutorCorreo, tutorParentesco, ultimoTamizaje?.toString(), ultimoSemaforo, casoAbierto, accesoApp, curp,
 )

@@ -63,6 +63,8 @@ class Servicios(
     val clinicas = ClinicaRepository(db)
     val expedientes = ExpedienteRepository(db, cifrado, config.diasVigenciaPase)
     val comprobantes = ComprobanteRepository(db, cifrado)
+    /** Alta de alumnos desde el escritorio (por CURP). */
+    val altaAlumnos = com.example.eyesofterapp.repos.AltaAlumnoRepository(db)
     val consentimientos = ConsentimientoRepository(db)
     /** Solicitudes para vincular equipos de escritorio (en la base, duran 10 min). */
     val vinculaciones = Vinculaciones(db, usuarios, reloj)

@@ -518,11 +518,15 @@ Así se retira el acceso a un equipo. Las solicitudes duran 10 minutos.
   "agudezaOjoDerecho": "20/60", "agudezaOjoIzquierdo": "20/50", "observaciones": "Entrecierra los ojos" }
 ```
 
+Si el escritorio aún no conoce la matrícula, puede mandar `"matricula": ""` (u omitirla) y `"curp": "RUPL170823MHGZRCA4"`:
+el servidor busca a ese alumno entre las escuelas del equipo. Si no existe → **422** `ALUMNO_DESCONOCIDO` (regístralo con
+`POST /api/escritorio/alumnos`).
+
 | Código | Cuándo |
 |---|---|
 | **201** | Nuevo: `{"tamizajeId":"12","casoId":5,"casoFolio":"EYS-2026-0003","tutoresAvisados":1,"duplicado":false}` |
 | **200** | Ese `folio` ya se había recibido: `{"tamizajeId":"12","casoId":5,"duplicado":true}`. No se vuelve a notificar |
-| **400** | Falta folio o matrícula, semáforo distinto de `VERDE/AMARILLO/ROJO`, fecha futura o mal escrita, agudeza que no es `20/NN`, observaciones de más de 500 |
+| **400** | Falta folio, falta matrícula y CURP, CURP mal escrita, semáforo distinto de `VERDE/AMARILLO/ROJO`, fecha futura o mal escrita, agudeza que no es `20/NN`, observaciones de más de 500 |
 | **422** | `{"error":"No hay ningún alumno con la matrícula … en las escuelas de este equipo","codigo":"ALUMNO_DESCONOCIDO"}` — darlo de alta en el portal y reenviar |
 | **409** | `{"codigo":"MATRICULA_AMBIGUA"}` — la matrícula existe en más de una escuela del equipo (p. ej. lo vinculó el administrador global). Vincúlalo con una cuenta de una sola escuela |
 
@@ -538,12 +542,35 @@ creciente; como el folio es idempotente, reenviar nunca duplica. Si sigue fallan
 `{"mensaje": "Sin conexión a internet", "pendientes": 12, "desde": "2026-11-19T08:00:00Z", "equipo": "Enfermería PC1"}`
 → **201** `{"enfermeriaAvisada": 2}`. Enfermería recibe `ALERTA_ENFERMERIA` "Falla de sincronización".
 
+### `POST /api/escritorio/alumnos` — registrar al alumno capturado en el escritorio
+
+Basta **CURP, nombre, apellidos, nivel, grado y grupo**. La fecha sale de la CURP (si se manda, debe coincidir). El
+**tutor es opcional**: si aún no se sabe, el alumno queda "Aún sin tutor" y se le asigna después (en el portal o en
+otro envío). La matrícula vacía se genera con la CURP: 4 letras + AAMM + 4 números, única en la escuela.
+
+```json
+{ "curp": "RUPL170823MHGZRCA4", "nombre": "Lucía", "apellidos": "Ruiz Pérez", "nivel": "Primaria", "grado": 3, "grupo": "A",
+  "usaLentes": false, "matricula": null, "plantelId": null,
+  "tutor": { "nombre": "Laura", "apellidos": "Ruiz Pérez", "telefono": "7711234567", "correo": null, "parentesco": "Madre" } }
+```
+
+| Código | Cuándo |
+|---|---|
+| **201** | Se creó: `{"alumno": {…mismo formato que la búsqueda, con "curp"}, "creado": true, "tutorAsignado": true}` |
+| **200** | Ya existía (por CURP, o por matrícula + fecha de nacimiento si en el portal aún no tenía CURP). **No se pisa nada**: solo se completa la CURP y, si no tenía tutor, se le asigna el enviado (`tutorAsignado`) |
+| **400** | Mismas reglas que el portal: CURP, nombre (2–80), apellidos (2–100), fecha = CURP, edad 5–17, nivel/grado, grupo A–F, teléfono del tutor de 10 dígitos, correo válido, matrícula nueva de 6–12 letras/números |
+| **409** | `CURP_EN_OTRA_ESCUELA` (no se dice cuál), `ESCUELA_AMBIGUA` (la cuenta ve varias escuelas: manda `plantelId`), `MATRICULA_OCUPADA` |
+
+Hermanos: si en la escuela ya hay un tutor con el mismo nombre, apellidos y teléfono, se reutiliza. El teléfono y el correo
+de contacto del alumno **son los del tutor** (a un menor no se le piden). Queda en la bitácora (`ALUMNO_ESCRITORIO_CREADO` /
+`ALUMNO_ESCRITORIO_ACTUALIZADO`). Si la escuela tiene el grupo en el portal, el alumno queda inscrito en él.
+
 ### `GET /api/escritorio/alumnos?q=`
 
-**Búsqueda**, no listado: `q` obligatorio de al menos 3 caracteres (si no, **400**); `%` y `_` se buscan
+**Búsqueda** por nombre, matrícula o **CURP**, no listado: `q` obligatorio de al menos 3 caracteres (si no, **400**); `%` y `_` se buscan
 literalmente. Devuelve como máximo 20: `[{"matricula","nombre","apellidos","nivel","grado","grupo",
 "fechaNacimiento","usaLentes","tutorNombre","tutorTelefono","tutorCorreo","tutorParentesco","ultimoTamizaje",
-"ultimoSemaforo","casoAbierto"}]`. Los datos del alumno y del tutor sirven para que el escritorio llene el registro
+"ultimoSemaforo","casoAbierto","accesoApp","curp"}]`. Los datos del alumno y del tutor sirven para que el escritorio llene el registro
 sin volver a capturarlos; `casoAbierto` (`Abierto`/`EnSeguimiento`, o `null`) indica que aún no lo atiende un especialista.
 Cada búsqueda queda en la bitácora con la cuenta que vinculó el equipo (`BUSCAR_ALUMNOS`).
 
@@ -571,7 +598,9 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 |---|---|
 | Bloqueo de cuenta | 3 fallos seguidos → 15 min (`access_failed_count`, `lockout_end`) |
 | Alcance por escuela | Personal: `usuario_planteles`; `administrador_global` = todas (`Seguridad/AlcanceEscuela.cs` y `Usuario.alcance`) |
-| Matrícula | Única por escuela (`plantel_id`, `matricula`) |
+| Matrícula | Única por escuela (`plantel_id`, `matricula`). Vacía = se genera: CURP[0..8] + 4 números (`Servicios/Matriculas.cs` y `repos/AltaAlumnos.kt`) |
+| CURP | Obligatoria al capturar, formato oficial, única en todo el sistema; la fecha de nacimiento debe coincidir (`Validation/Curp.cs`, `repos/AltaAlumnos.kt`, escritorio `registro/Curp.java`) |
+| Tutor | Opcional al registrar al alumno; se asigna después. Su teléfono (10 dígitos) y correo son el contacto del alumno |
 | Convenio vigente | `activo` y (`vigente_hasta` nulo o ≥ hoy) para la escuela del alumno y la clínica |
 | Folio de caso | `EYS-AAAA-NNNN` |
 | Código del pase | 26 caracteres base32 sin letras confundibles (128 bits), un solo uso, 60 días |
@@ -588,6 +617,7 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-05 (c) | **CURP y tutor opcional.** Nueva `POST /api/escritorio/alumnos` (alta por CURP, tutor opcional, matrícula generada). `POST /api/escritorio/tamizajes` acepta `curp` en lugar de `matricula`. La búsqueda y la lista del grupo agregan `curp` y buscan por CURP. `POST /api/solicitudes-alumno` acepta `curp` (opcional para apps anteriores; si viene, se valida). En la base: `alumnos.curp` (única), `alumnos.tutor_id` admite null, `solicitudes_alumno.curp`. |
 | 2026-12-05 (b) | **Alumnos sin correo.** Login con correo **o usuario**. `UserDto` agrega `perfiles` y `perfilAlumno`. Nuevas `POST /api/login/perfil` y `/api/hijos/*` (§3.2). El escritorio recibe `accesoApp`. La sesión de un hijo no tiene bandeja ni registra dispositivos. |
 | 2026-12-05 | **Escritorio: vinculación con la sesión.** Nueva `POST /api/escritorio/vinculaciones/sesion`: el personal que ya inició sesión en el escritorio lo conecta a su escuela sin abrir el navegador. |
 | 2026-12-02 | **Registro de tutores desde la app** (siempre con el rol Tutor). Nuevas sin sesión: `GET /api/registro/planteles`, `POST /api/registro`, `/api/registro/verificar` y `/api/registro/reenviar` (código de 6 dígitos al correo, 15 min, 1 por minuto y 5 por hora). Login: **403** `CORREO_POR_VERIFICAR` si la contraseña es correcta y falta confirmar el correo. Con sesión de tutor: `GET`/`POST /api/solicitudes-alumno` (máx. 10 pendientes, **429** `DEMASIADAS_SOLICITUDES`); Dirección las aprueba en el portal. Detalle completo: `eyesofterweb/docs/REGISTRO_TUTORES.md`. |
