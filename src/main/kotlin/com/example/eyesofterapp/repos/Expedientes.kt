@@ -385,15 +385,19 @@ class ExpedienteRepository(private val db: BaseDeDatos, private val cifrado: Cif
         val fechaNacimiento: LocalDate? = null, val usaLentes: Boolean = false,
         val tutorNombre: String? = null, val tutorTelefono: String? = null, val tutorCorreo: String? = null, val tutorParentesco: String? = null,
         val ultimoTamizaje: LocalDate? = null, val ultimoSemaforo: String? = null, val casoAbierto: String? = null,
+        val accesoApp: String = "NINGUNO",
+        val curp: String? = null,
     )
 
     data class GrupoEscritorio(val nivel: String, val grado: Int, val grupo: String, val alumnos: Int, val evaluados: Int)
 
     private val selectAlumnoEscritorio = """
-        select a.matricula, a.nombre, a.apellidos, a.nivel, a.grado, a.grupo, a.fecha_nacimiento, a.usa_lentes,
+        select a.matricula, a.curp, a.nombre, a.apellidos, a.nivel, a.grado, a.grupo, a.fecha_nacimiento, a.usa_lentes,
                tu.nombre || ' ' || tu.apellidos as tutor_nombre, tu.telefono as tutor_telefono, tu.correo as tutor_correo, tu.parentesco as tutor_parentesco,
                ut.fecha as ultimo_tamizaje, ut.semaforo as ultimo_semaforo,
-               (select ca.estado from casos ca where ca.alumno_id = a.id and ca.estado <> 'Cerrado' order by ca.id desc limit 1) as caso_abierto
+               (select ca.estado from casos ca where ca.alumno_id = a.id and ca.estado <> 'Cerrado' order by ca.id desc limit 1) as caso_abierto,
+               case when exists (select 1 from asp_net_users u where u.alumno_id = a.id) then 'CUENTA_PROPIA'
+                    when a.acceso_con_cuenta_tutor then 'CUENTA_TUTOR' else 'NINGUNO' end as acceso_app
           from alumnos a
           left join tutores tu on tu.id = a.tutor_id
           left join lateral (select t.fecha, t.semaforo from tamizajes t where t.alumno_id = a.id order by t.fecha desc, t.id desc limit 1) ut on true"""
@@ -403,7 +407,13 @@ class ExpedienteRepository(private val db: BaseDeDatos, private val cifrado: Cif
         it.getDate("fecha_nacimiento")?.toLocalDate(), it.getBoolean("usa_lentes"),
         it.getString("tutor_nombre"), it.getString("tutor_telefono"), it.getString("tutor_correo"), it.getString("tutor_parentesco"),
         it.getDate("ultimo_tamizaje")?.toLocalDate(), it.getString("ultimo_semaforo"), it.getString("caso_abierto"),
+        it.getString("acceso_app") ?: "NINGUNO", it.getString("curp"),
     )
+
+    /** Un alumno por id, con los datos que usa el escritorio (respuesta del alta). */
+    suspend fun alumnoEscritorio(id: Int): AlumnoEscritorio? = db.leer { c ->
+        c.uno("$selectAlumnoEscritorio where a.id = ?", id, fila = ::alumnoEscritorio)
+    }
 
     /**
      * Para que el escritorio valide la matrícula antes de capturar el tamizaje. Es una
@@ -413,8 +423,8 @@ class ExpedienteRepository(private val db: BaseDeDatos, private val cifrado: Cif
     suspend fun alumnos(texto: String, alcance: IntArray?, limite: Int = 20): List<AlumnoEscritorio> = db.leer { c ->
         val q = "%" + texto.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         c.lista(
-            """$selectAlumnoEscritorio where (a.matricula ilike ? or (a.nombre || ' ' || a.apellidos) ilike ?)
-               and (?::int[] is null or a.plantel_id = any(?::int[])) order by a.grado, a.grupo, a.apellidos limit ?""", q, q, alcance, alcance, limite,
+            """$selectAlumnoEscritorio where (a.matricula ilike ? or a.curp ilike ? or (a.nombre || ' ' || a.apellidos) ilike ?)
+               and (?::int[] is null or a.plantel_id = any(?::int[])) order by a.grado, a.grupo, a.apellidos limit ?""", q, q, q, alcance, alcance, limite,
             fila = ::alumnoEscritorio
         )
     }

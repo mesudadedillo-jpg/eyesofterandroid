@@ -30,6 +30,8 @@ fun Route.dispositivosRoutes(servicios: Servicios) {
             call.error(HttpStatusCode.BadRequest, "plataforma debe ser ANDROID o IOS")
             return@post
         }
+        // Hijo con la cuenta del tutor: ese teléfono NO recibe los avisos del tutor.
+        if (sesion.usuario.perfilAlumno) { call.respond(HttpStatusCode.NoContent); return@post }
         servicios.dispositivos.registrar(entrada.token.trim(), sesion.id, plataforma, servicios.reloj())
         call.respond(HttpStatusCode.NoContent)
     }

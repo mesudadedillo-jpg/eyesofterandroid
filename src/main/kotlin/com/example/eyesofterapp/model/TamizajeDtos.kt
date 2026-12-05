@@ -12,8 +12,8 @@ import kotlinx.serialization.Serializable
 data class TamizajeEntradaDto(
     /** Identificador del tamizaje en el escritorio. Si se reenvía, no se duplica (reintentos, C-RFNN-03). */
     val folio: String,
-    /** Matrícula del alumno, tal como está en el portal. El tutor se obtiene de ahí. */
-    val matricula: String,
+    /** Matrícula del alumno, tal como está en el portal. El tutor se obtiene de ahí. Puede ir vacía si va la CURP. */
+    val matricula: String = "",
     /** Fecha del tamizaje, AAAA-MM-DD. */
     val fecha: String,
     /** VERDE, AMARILLO o ROJO. */
@@ -22,6 +22,8 @@ data class TamizajeEntradaDto(
     val agudezaOjoDerecho: String? = null,
     val agudezaOjoIzquierdo: String? = null,
     val observaciones: String? = null,
+    /** CURP del alumno: basta con ella si el escritorio aún no conoce la matrícula. */
+    val curp: String? = null,
 )
 
 @Serializable
@@ -72,6 +74,53 @@ data class AlumnoEscritorioDto(
     val ultimoSemaforo: String? = null,
     /** Estado del caso abierto (Abierto / EnSeguimiento): aún no lo atiende un especialista. */
     val casoAbierto: String? = null,
+    /**
+     * Cómo entra el alumno a la app: CUENTA_TUTOR (con la cuenta de su tutor), CUENTA_PROPIA
+     * (usuario propio, sin correo) o NINGUNO. Al alumno nunca se le pide correo ni teléfono.
+     */
+    val accesoApp: String = "NINGUNO",
+    val curp: String? = null,
+)
+
+/**
+ * POST /api/escritorio/alumnos: el escritorio registra en el portal al alumno que capturó.
+ * Basta CURP, nombre, apellidos, nivel, grado y grupo; la fecha sale de la CURP si no se manda.
+ * El tutor es opcional (se asigna después en el portal o en otro envío).
+ */
+@Serializable
+data class AlumnoAltaEscritorioDto(
+    val curp: String,
+    val nombre: String,
+    val apellidos: String,
+    /** AAAA-MM-DD; debe coincidir con la CURP. */
+    val fechaNacimiento: String? = null,
+    val nivel: String,
+    val grado: Int,
+    val grupo: String,
+    val usaLentes: Boolean = false,
+    /** Vacía = se genera con la CURP (misma regla que el portal). */
+    val matricula: String? = null,
+    /** Solo si la cuenta que vinculó el equipo ve varias escuelas. */
+    val plantelId: Int? = null,
+    val tutor: TutorAltaEscritorioDto? = null,
+)
+
+@Serializable
+data class TutorAltaEscritorioDto(
+    val nombre: String,
+    val apellidos: String,
+    /** 10 dígitos. Es el teléfono de contacto del alumno (a un menor no se le pide el suyo). */
+    val telefono: String,
+    val correo: String? = null,
+    val parentesco: String? = null,
+)
+
+@Serializable
+data class AlumnoAltaRespuestaDto(
+    val alumno: AlumnoEscritorioDto,
+    /** true = se creó en el portal; false = ya existía (solo se completó CURP o tutor). */
+    val creado: Boolean,
+    val tutorAsignado: Boolean,
 )
 
 /** GET /api/escritorio/grupos: grupos de la escuela y avance de la jornada. */

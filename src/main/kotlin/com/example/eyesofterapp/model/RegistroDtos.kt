@@ -65,6 +65,11 @@ data class SolicitudAlumnoEntradaDto(
     /** Una letra de la A a la F. */
     val grupo: String = "",
     val usaLentes: Boolean = false,
+    /**
+     * CURP del alumno. La app nueva la pide siempre; las versiones anteriores no la mandan y entonces
+     * la escuela la captura al aprobar (en el portal es obligatoria).
+     */
+    val curp: String = "",
 )
 
 /** Una solicitud de alta y en qué va (GET y POST /api/solicitudes-alumno). */

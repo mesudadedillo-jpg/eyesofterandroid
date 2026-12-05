@@ -38,12 +38,15 @@ fun Application.configureRouting(servicios: Servicios) {
 
         // --- App con sesión (Authorization: Bearer <token>) ---
         authenticate(AUTH_APP) {
+            perfilRoutes(servicios) // /api/login/perfil (entrar como un hijo con la cuenta del tutor)
+            hijosRoutes(servicios)  // /api/hijos/... (cómo entra cada hijo: cuenta del tutor, usuario propio o nada)
             consentimientoRoutes(servicios) // /api/consentimiento
             notificacionesRoutes(servicios) // /api/notificaciones...
             dispositivosRoutes(servicios)   // /api/dispositivos
             tamizajesRoutes(servicios)      // /api/tamizajes...
             comprobantesRoutes(servicios)   // /api/comprobantes...
             solicitudesAlumnoRoutes(servicios) // /api/solicitudes-alumno (el tutor pide el alta de su alumno)
+            vinculacionSesionRoutes(servicios) // POST /api/escritorio/vinculaciones/sesion (vincular con la sesión del escritorio)
         }
     }
 }

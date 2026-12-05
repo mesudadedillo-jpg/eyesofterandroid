@@ -1306,3 +1306,60 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205011434_AccesoAlumnoConTutor') THEN
+    ALTER TABLE alumnos ADD acceso_con_cuenta_tutor boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205011434_AccesoAlumnoConTutor') THEN
+    INSERT INTO "__EFMigrationsHistory" (migration_id, product_version)
+    VALUES ('20261205011434_AccesoAlumnoConTutor', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205140915_CurpYTutorOpcional') THEN
+    ALTER TABLE solicitudes_alumno ADD curp character varying(18);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205140915_CurpYTutorOpcional') THEN
+    ALTER TABLE alumnos ALTER COLUMN tutor_id DROP NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205140915_CurpYTutorOpcional') THEN
+    ALTER TABLE alumnos ADD curp character varying(18);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205140915_CurpYTutorOpcional') THEN
+    CREATE UNIQUE INDEX ix_alumnos_curp ON alumnos (curp) WHERE curp is not null;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205140915_CurpYTutorOpcional') THEN
+    INSERT INTO "__EFMigrationsHistory" (migration_id, product_version)
+    VALUES ('20261205140915_CurpYTutorOpcional', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

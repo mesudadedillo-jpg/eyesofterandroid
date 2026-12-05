@@ -52,9 +52,9 @@ class SolicitudAlumnoRepository(private val db: BaseDeDatos) {
         if (pendientes >= MAX_PENDIENTES) return@transaccion null
 
         val id = c.uno(
-            """insert into solicitudes_alumno (tutor_id, plantel_id, nombre, apellidos, fecha_nacimiento, nivel, grado, grupo, usa_lentes, estado, creada_en)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pendiente', ?) returning id""",
-            tutorId, e.plantelId, e.nombre, e.apellidos, nacimiento, e.nivel, e.grado, e.grupo, e.usaLentes, ahora
+            """insert into solicitudes_alumno (tutor_id, plantel_id, nombre, apellidos, fecha_nacimiento, nivel, grado, grupo, usa_lentes, estado, creada_en, curp)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pendiente', ?, ?) returning id""",
+            tutorId, e.plantelId, e.nombre, e.apellidos, nacimiento, e.nivel, e.grado, e.grupo, e.usaLentes, ahora, e.curp.ifEmpty { null }
         ) { it.getInt(1) }!!
 
         avisarDireccion(c, e.plantelId, id, tutorNombre, e, ahora)
@@ -87,6 +87,7 @@ class SolicitudAlumnoRepository(private val db: BaseDeDatos) {
             fechaNacimiento = e.fechaNacimiento.trim(),
             nivel = e.nivel.trim(),
             grupo = e.grupo.trim().uppercase(),
+            curp = Curp.normalizar(e.curp),
         )
 
         /** "AAAA-MM-DD" a fecha; null si no es una fecha real (por ejemplo 2017-02-30). */
@@ -109,6 +110,8 @@ class SolicitudAlumnoRepository(private val db: BaseDeDatos) {
                 e.nivel == "Secundaria" && e.grado > 3 -> "En secundaria el grado solo puede ser 1, 2 o 3."
                 e.grupo !in GRUPOS -> "El grupo debe ser una letra de la A a la F."
                 e.plantelId <= 0 -> "Elige la escuela."
+                e.curp.isNotEmpty() && !Curp.esValida(e.curp) -> Curp.MENSAJE_FORMATO
+                Curp.fechaNacimiento(e.curp)?.let { it != nacimiento } == true -> "La fecha de nacimiento no coincide con la CURP."
                 else -> null
             }
         }

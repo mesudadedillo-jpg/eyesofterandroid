@@ -26,6 +26,8 @@ private const val CLAIM_USUARIO = "username"
 private const val CLAIM_ROL = "role"
 private const val CLAIM_SELLO = "sello"
 private const val CLAIM_EQUIPO = "equipo"
+/** Id del hijo con el que se entró usando la cuenta del tutor (cuenta compartida). */
+private const val CLAIM_ALUMNO = "alumno"
 
 /**
  * Audiencia de los tokens de un equipo de escritorio vinculado. Un token así SOLO sirve en
@@ -65,13 +67,14 @@ class Tokens(private val config: Configuracion, private val reloj: () -> Long = 
     /** Solo acepta tokens de equipo de escritorio (audiencia [AUDIENCIA_ESCRITORIO]). */
     val verificadorEscritorio = JWT.require(algoritmo).withIssuer(EMISOR).withAudience(AUDIENCIA_ESCRITORIO).build()
 
-    fun crear(usuario: Usuario): String {
+    fun crear(usuario: Usuario, alumnoId: Int? = null): String {
         val ahora = reloj()
         return JWT.create()
             .withIssuer(EMISOR)
             .withSubject(usuario.id)
             .withClaim(CLAIM_USUARIO, usuario.email)
-            .withClaim(CLAIM_ROL, usuario.rolApp)
+            .withClaim(CLAIM_ROL, if (alumnoId != null) "ALUMNO" else usuario.rolApp)
+            .withClaim(CLAIM_ALUMNO, alumnoId)
             .withClaim(CLAIM_SELLO, huellaSello(usuario.sello))
             .withIssuedAt(Date(ahora))
             // El personal escolar ve datos de muchos menores: su sesión dura horas, no semanas.
@@ -108,7 +111,21 @@ suspend fun Tokens.validarApp(token: String?, usuarios: UsuarioRepository): Usua
     val jwt = runCatching { verificador.verify(token) }.getOrNull() ?: return null
     if (jwt.audience?.contains(AUDIENCIA_ESCRITORIO) == true) return null
     val usuario = jwt.subject?.let { usuarios.porId(it) } ?: return null
-    return usuario.takeIf { it.activo && jwt.getClaim(CLAIM_SELLO).asString() == huellaSello(it.sello) }
+    if (!usuario.activo || jwt.getClaim(CLAIM_SELLO).asString() != huellaSello(usuario.sello)) return null
+    return conPerfil(usuario, jwt.getClaim(CLAIM_ALUMNO).asInt(), usuarios)
+}
+
+/**
+ * Cuenta de tutor usada "como su hijo": la sesión queda con el rol Alumno de ESE hijo y sin el
+ * tutorId (no abre nada del tutor). Se revisa en cada petición que el hijo siga siendo suyo y siga
+ * marcado "Entra con la cuenta de su tutor"; si no, la sesión no vale (null).
+ */
+internal suspend fun conPerfil(usuario: Usuario, alumnoId: Int?, usuarios: UsuarioRepository): Usuario? {
+    if (alumnoId == null) return usuario
+    val tutorId = usuario.tutorId?.takeIf { usuario.rol == RolesIdentity.TUTOR } ?: return null
+    val hijo = usuarios.hijoQueComparte(tutorId, alumnoId) ?: return null
+    return usuario.copy(rol = RolesIdentity.ALUMNO, alumnoId = hijo.alumnoId, tutorId = null, nombre = hijo.nombreCompleto,
+        dosPasos = false, perfilAlumno = true)
 }
 
 /** Equipo de escritorio vinculado: la cuenta que lo autorizó y el nombre del equipo. */
@@ -141,7 +158,7 @@ fun Application.configureSecurity(tokens: Tokens, usuarios: UsuarioRepository) {
                 val usuario = usuarios.porId(id) ?: return@validate null
                 // Cuenta desactivada, o contraseña/rol cambiados desde que se emitió el token → sesión inválida.
                 if (!usuario.activo || credencial.payload.getClaim(CLAIM_SELLO).asString() != huellaSello(usuario.sello)) null
-                else Sesion(usuario)
+                else conPerfil(usuario, credencial.payload.getClaim(CLAIM_ALUMNO).asInt(), usuarios)?.let { Sesion(it) }
             }
             // Sin token, token vencido, firma inválida o cuenta desactivada → 401.
             challenge { _, _ ->

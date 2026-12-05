@@ -63,7 +63,7 @@ En producción solo HTTPS (TLS 1.2+, lo pone Railway; C-RC-03). La app de releas
 |---|---|---|
 | Nadie | — | `GET /`, `GET /salud`, `POST /api/login`, `POST /api/login/google`, `GET /opticas/cercanas`, `GET /api/clinicas`, `POST /api/reportes` |
 | La app (con sesión) | `Authorization: Bearer <token>` con el `token` del login | Todo lo demás bajo `/api/` |
-| Nadie (vinculación) | — | `POST /api/escritorio/vinculaciones`, `POST /api/escritorio/vinculaciones/estado`, `GET/POST /escritorio/vincular` (página web) |
+| Nadie (vinculación) | — | `POST /api/escritorio/vinculaciones`, `POST /api/escritorio/vinculaciones/estado`, `GET/POST /escritorio/vincular` (página web); con sesión de Dirección/Enfermería: `POST /api/escritorio/vinculaciones/sesion` |
 | Equipo de escritorio vinculado | `Authorization: Bearer <token del equipo>` (§13). **No** sirve el token de la app, ni el del equipo en las rutas de la app | Resto de `/api/escritorio/...` |
 
 **401** `{"error": "Sesión inválida o vencida. Inicia sesión de nuevo."}` cuando: no hay token, venció
@@ -129,8 +129,8 @@ pases, citas, comprobantes, avisos) pertenece a la **escuela del alumno** (`alum
 { "username": "tutor@eyesofter.mx", "password": "Eyesofter123!" }
 ```
 
-`username` es el **correo** de la cuenta (también acepta el nombre de usuario de Identity).
-No distingue mayúsculas.
+`username` es el **correo** de la cuenta o, para un alumno con cuenta propia, su **usuario** (p. ej.
+`ximena.olvera27`; a un menor nunca se le pide correo ni teléfono). No distingue mayúsculas.
 
 | Código | Cuándo | Cuerpo |
 |---|---|---|
@@ -168,6 +168,37 @@ código sirve en los dos. **Es obligatoria para Dirección y Enfermería**; opci
 - La contraseña se verifica contra el hash PBKDF2-HMAC-SHA512 de Identity (C-RC-05).
 - **¿Olvidaste tu contraseña?** (C-RFNN-02): pantalla propia de la app con código al correo o SMS (§3.1).
 - `requiereConsentimiento: true` → antes de cualquier otra cosa, mostrar el aviso de privacidad (§4).
+- `perfiles` (solo tutores): hijos que **entran con la cuenta del tutor** (`[{"alumnoId","nombre","grado"}]`).
+  Si no está vacío, la app pregunta **"¿Quién va a entrar?"** (el tutor o uno de esos hijos; ver §3.2).
+- `perfilAlumno: true` → la sesión es la de un hijo que entró con la cuenta de su tutor.
+
+### 3.2 Alumnos sin correo: perfil en la cuenta del tutor o cuenta propia 🔒
+
+Mismas reglas que el portal (`Servicios/AccesoAlumnos.cs`). Cada alumno entra de una de tres formas:
+
+| Forma | Cómo entra | `accesoApp` en el escritorio |
+|---|---|---|
+| No entra | Su tutor ve todo desde su cuenta | `NINGUNO` |
+| Con la cuenta del tutor (`alumnos.acceso_con_cuenta_tutor`) | Mismo correo y contraseña; al entrar elige "Entrar como {nombre}" | `CUENTA_TUTOR` |
+| Cuenta propia | Usuario y contraseña **sin correo** que crea el tutor o la escuela | `CUENTA_PROPIA` |
+
+**`POST /api/login/perfil`** (con la sesión del tutor) `{"alumnoId": 3}` → **200** `LoginResponseDto` con un token
+nuevo cuyo rol es `ALUMNO` y `perfilAlumno: true`: solo ve los resultados de ese hijo, su bandeja está vacía y no
+registra dispositivos. `{"alumnoId": null}` devuelve la sesión del tutor. **403** `PERFIL_NO_PERMITIDO` si el alumno no
+es suyo o no comparte su cuenta (o si ya es una sesión de alumno: para volver al tutor hay que cerrar sesión). Si el
+tutor deja de compartir, el token del perfil deja de servir (401). Queda en la bitácora (`ENTRAR_COMO_ALUMNO`).
+
+**Acceso de mis hijos** (solo tutores, **403** `SOLO_TUTOR`; un alumno que no es suyo → **404**):
+
+| Ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /api/hijos/acceso` | — | `[{"alumnoId","nombre","grado","conCuentaTutor","usuarioPropio","sugerencia"}]` |
+| `PUT /api/hijos/{id}/acceso` | `{"conCuentaTutor": true}` | 200 `AccesoHijoDto` |
+| `POST /api/hijos/{id}/cuenta` | `{"usuario": "sofia.lopez10", "password": "…"}` | 200 `AccesoHijoDto`; **400** `{"error"}` si el usuario no cumple `^[a-z0-9][a-z0-9._-]{3,29}$`, está ocupado, la contraseña es débil o ya tiene cuenta |
+| `POST /api/hijos/{id}/cuenta/password` | `{"password": "…"}` | 200 (cierra sus sesiones); **400** si no tiene cuenta propia |
+| `DELETE /api/hijos/{id}/cuenta` | — | 200 `AccesoHijoDto`; sus resultados se conservan |
+
+`sugerencia` es un usuario libre del estilo `nombre.apellido` + 2 números que la app puede proponer.
 
 ### 3.1 "¿Olvidaste tu contraseña?" — sin sesión (C-RFNN-02)
 
@@ -458,6 +489,14 @@ cuando una tele pide "entra a esta página y escribe el código":
    (el token se entrega **una sola vez**) · **410** `{"codigo":"VINCULACION_EXPIRADA"}` si venció o ya se usó.
 4. Desde ahí, todas las rutas de abajo llevan `Authorization: Bearer <token del equipo>`.
 
+**Atajo con la sesión (sin navegador).** Si en el escritorio ya se entró con la cuenta del portal
+(`POST /api/login`, con su código de dos pasos si lo pide), el equipo se vincula con esa misma sesión:
+`POST /api/escritorio/vinculaciones/sesion` con `Authorization: Bearer <token de sesión>` y
+`{"equipo": "Enfermería PC1"}` → **200** `{"estado":"APROBADA","token":"…","usuario":"…","nombre":"…","equipo":"…"}`.
+**401** sin sesión (o con un token de equipo) · **403** `ROL_NO_PERMITIDO` (no es Dirección ni Enfermería) ·
+**403** `ADMINISTRADOR_GLOBAL` (no tiene escuela fija: use una cuenta asignada a la escuela) ·
+**403** `SIN_ESCUELA`. Queda en la bitácora (`VINCULAR_EQUIPO`). El escritorio lo hace solo al iniciar sesión.
+
 El equipo trabaja con las **escuelas de la cuenta que lo aprobó**: solo busca y envía alumnos de ellas.
 Las solicitudes se guardan en la tabla `vinculaciones_escritorio` (solo la huella SHA-256 del secreto),
 así que funciona aunque haya varias instancias del servidor.
@@ -479,11 +518,15 @@ Así se retira el acceso a un equipo. Las solicitudes duran 10 minutos.
   "agudezaOjoDerecho": "20/60", "agudezaOjoIzquierdo": "20/50", "observaciones": "Entrecierra los ojos" }
 ```
 
+Si el escritorio aún no conoce la matrícula, puede mandar `"matricula": ""` (u omitirla) y `"curp": "RUPL170823MHGZRCA4"`:
+el servidor busca a ese alumno entre las escuelas del equipo. Si no existe → **422** `ALUMNO_DESCONOCIDO` (regístralo con
+`POST /api/escritorio/alumnos`).
+
 | Código | Cuándo |
 |---|---|
 | **201** | Nuevo: `{"tamizajeId":"12","casoId":5,"casoFolio":"EYS-2026-0003","tutoresAvisados":1,"duplicado":false}` |
 | **200** | Ese `folio` ya se había recibido: `{"tamizajeId":"12","casoId":5,"duplicado":true}`. No se vuelve a notificar |
-| **400** | Falta folio o matrícula, semáforo distinto de `VERDE/AMARILLO/ROJO`, fecha futura o mal escrita, agudeza que no es `20/NN`, observaciones de más de 500 |
+| **400** | Falta folio, falta matrícula y CURP, CURP mal escrita, semáforo distinto de `VERDE/AMARILLO/ROJO`, fecha futura o mal escrita, agudeza que no es `20/NN`, observaciones de más de 500 |
 | **422** | `{"error":"No hay ningún alumno con la matrícula … en las escuelas de este equipo","codigo":"ALUMNO_DESCONOCIDO"}` — darlo de alta en el portal y reenviar |
 | **409** | `{"codigo":"MATRICULA_AMBIGUA"}` — la matrícula existe en más de una escuela del equipo (p. ej. lo vinculó el administrador global). Vincúlalo con una cuenta de una sola escuela |
 
@@ -499,12 +542,35 @@ creciente; como el folio es idempotente, reenviar nunca duplica. Si sigue fallan
 `{"mensaje": "Sin conexión a internet", "pendientes": 12, "desde": "2026-11-19T08:00:00Z", "equipo": "Enfermería PC1"}`
 → **201** `{"enfermeriaAvisada": 2}`. Enfermería recibe `ALERTA_ENFERMERIA` "Falla de sincronización".
 
+### `POST /api/escritorio/alumnos` — registrar al alumno capturado en el escritorio
+
+Basta **CURP, nombre, apellidos, nivel, grado y grupo**. La fecha sale de la CURP (si se manda, debe coincidir). El
+**tutor es opcional**: si aún no se sabe, el alumno queda "Aún sin tutor" y se le asigna después (en el portal o en
+otro envío). La matrícula vacía se genera con la CURP: 4 letras + AAMM + 4 números, única en la escuela.
+
+```json
+{ "curp": "RUPL170823MHGZRCA4", "nombre": "Lucía", "apellidos": "Ruiz Pérez", "nivel": "Primaria", "grado": 3, "grupo": "A",
+  "usaLentes": false, "matricula": null, "plantelId": null,
+  "tutor": { "nombre": "Laura", "apellidos": "Ruiz Pérez", "telefono": "7711234567", "correo": null, "parentesco": "Madre" } }
+```
+
+| Código | Cuándo |
+|---|---|
+| **201** | Se creó: `{"alumno": {…mismo formato que la búsqueda, con "curp"}, "creado": true, "tutorAsignado": true}` |
+| **200** | Ya existía (por CURP, o por matrícula + fecha de nacimiento si en el portal aún no tenía CURP). **No se pisa nada**: solo se completa la CURP y, si no tenía tutor, se le asigna el enviado (`tutorAsignado`) |
+| **400** | Mismas reglas que el portal: CURP, nombre (2–80), apellidos (2–100), fecha = CURP, edad 5–17, nivel/grado, grupo A–F, teléfono del tutor de 10 dígitos, correo válido, matrícula nueva de 6–12 letras/números |
+| **409** | `CURP_EN_OTRA_ESCUELA` (no se dice cuál), `ESCUELA_AMBIGUA` (la cuenta ve varias escuelas: manda `plantelId`), `MATRICULA_OCUPADA` |
+
+Hermanos: si en la escuela ya hay un tutor con el mismo nombre, apellidos y teléfono, se reutiliza. El teléfono y el correo
+de contacto del alumno **son los del tutor** (a un menor no se le piden). Queda en la bitácora (`ALUMNO_ESCRITORIO_CREADO` /
+`ALUMNO_ESCRITORIO_ACTUALIZADO`). Si la escuela tiene el grupo en el portal, el alumno queda inscrito en él.
+
 ### `GET /api/escritorio/alumnos?q=`
 
-**Búsqueda**, no listado: `q` obligatorio de al menos 3 caracteres (si no, **400**); `%` y `_` se buscan
+**Búsqueda** por nombre, matrícula o **CURP**, no listado: `q` obligatorio de al menos 3 caracteres (si no, **400**); `%` y `_` se buscan
 literalmente. Devuelve como máximo 20: `[{"matricula","nombre","apellidos","nivel","grado","grupo",
 "fechaNacimiento","usaLentes","tutorNombre","tutorTelefono","tutorCorreo","tutorParentesco","ultimoTamizaje",
-"ultimoSemaforo","casoAbierto"}]`. Los datos del alumno y del tutor sirven para que el escritorio llene el registro
+"ultimoSemaforo","casoAbierto","accesoApp","curp"}]`. Los datos del alumno y del tutor sirven para que el escritorio llene el registro
 sin volver a capturarlos; `casoAbierto` (`Abierto`/`EnSeguimiento`, o `null`) indica que aún no lo atiende un especialista.
 Cada búsqueda queda en la bitácora con la cuenta que vinculó el equipo (`BUSCAR_ALUMNOS`).
 
@@ -519,6 +585,9 @@ Lista de **un** grupo (máx. 80, mismo formato que la búsqueda) para la jornada
 escritorio pasa a los alumnos uno por uno. Faltan parámetros → **400**. Un grupo de otra escuela devuelve `[]`.
 Queda en la bitácora (`VER_GRUPO`).
 
+La búsqueda y la lista del grupo agregan `accesoApp` (`CUENTA_PROPIA`, `CUENTA_TUTOR` o `NINGUNO`, ver §3.2) para
+que Enfermería sepa cómo entra cada alumno a la app.
+
 ---
 
 ## Reglas que comparten el portal y el servidor
@@ -529,7 +598,9 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 |---|---|
 | Bloqueo de cuenta | 3 fallos seguidos → 15 min (`access_failed_count`, `lockout_end`) |
 | Alcance por escuela | Personal: `usuario_planteles`; `administrador_global` = todas (`Seguridad/AlcanceEscuela.cs` y `Usuario.alcance`) |
-| Matrícula | Única por escuela (`plantel_id`, `matricula`) |
+| Matrícula | Única por escuela (`plantel_id`, `matricula`). Vacía = se genera: CURP[0..8] + 4 números (`Servicios/Matriculas.cs` y `repos/AltaAlumnos.kt`) |
+| CURP | Obligatoria al capturar, formato oficial, única en todo el sistema; la fecha de nacimiento debe coincidir (`Validation/Curp.cs`, `repos/AltaAlumnos.kt`, escritorio `registro/Curp.java`) |
+| Tutor | Opcional al registrar al alumno; se asigna después. Su teléfono (10 dígitos) y correo son el contacto del alumno |
 | Convenio vigente | `activo` y (`vigente_hasta` nulo o ≥ hoy) para la escuela del alumno y la clínica |
 | Folio de caso | `EYS-AAAA-NNNN` |
 | Código del pase | 26 caracteres base32 sin letras confundibles (128 bits), un solo uso, 60 días |
@@ -546,6 +617,9 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-05 (c) | **CURP y tutor opcional.** Nueva `POST /api/escritorio/alumnos` (alta por CURP, tutor opcional, matrícula generada). `POST /api/escritorio/tamizajes` acepta `curp` en lugar de `matricula`. La búsqueda y la lista del grupo agregan `curp` y buscan por CURP. `POST /api/solicitudes-alumno` acepta `curp` (opcional para apps anteriores; si viene, se valida). En la base: `alumnos.curp` (única), `alumnos.tutor_id` admite null, `solicitudes_alumno.curp`. |
+| 2026-12-05 (b) | **Alumnos sin correo.** Login con correo **o usuario**. `UserDto` agrega `perfiles` y `perfilAlumno`. Nuevas `POST /api/login/perfil` y `/api/hijos/*` (§3.2). El escritorio recibe `accesoApp`. La sesión de un hijo no tiene bandeja ni registra dispositivos. |
+| 2026-12-05 | **Escritorio: vinculación con la sesión.** Nueva `POST /api/escritorio/vinculaciones/sesion`: el personal que ya inició sesión en el escritorio lo conecta a su escuela sin abrir el navegador. |
 | 2026-12-02 | **Registro de tutores desde la app** (siempre con el rol Tutor). Nuevas sin sesión: `GET /api/registro/planteles`, `POST /api/registro`, `/api/registro/verificar` y `/api/registro/reenviar` (código de 6 dígitos al correo, 15 min, 1 por minuto y 5 por hora). Login: **403** `CORREO_POR_VERIFICAR` si la contraseña es correcta y falta confirmar el correo. Con sesión de tutor: `GET`/`POST /api/solicitudes-alumno` (máx. 10 pendientes, **429** `DEMASIADAS_SOLICITUDES`); Dirección las aprueba en el portal. Detalle completo: `eyesofterweb/docs/REGISTRO_TUTORES.md`. |
 | 2026-11-24 | **Dos pasos solo obligatorio para Dirección** (`ACTIVAR_2FA` ya no aplica a Enfermería; para los demás roles es opcional). **Escritorio:** la búsqueda de alumnos trae fecha de nacimiento, tutor y estado del seguimiento (campos opcionales, compatibles con escritorios anteriores); nuevas `GET /api/escritorio/grupos` y `GET /api/escritorio/grupo` para la jornada por grupo. |
 | 2026-11-21 (c) | **Seguridad.** `LoginRequestDto` agrega `codigo` (verificación en dos pasos); nuevos `REQUIERE_2FA`, `CODIGO_2FA_INVALIDO` (401) y `ACTIVAR_2FA` (403). La página de vinculación del escritorio pide el código. Token del personal: 12 h. Cabecera HSTS. |

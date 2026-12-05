@@ -7,6 +7,8 @@ import com.example.eyesofterapp.model.ConsentimientoDto
 import com.example.eyesofterapp.model.LoginRequestDto
 import com.example.eyesofterapp.model.LoginGoogleDto
 import com.example.eyesofterapp.model.LoginResponseDto
+import com.example.eyesofterapp.model.PerfilDto
+import com.example.eyesofterapp.model.PerfilEntradaDto
 import com.example.eyesofterapp.model.ReporteEntradaDto
 import com.example.eyesofterapp.model.ReporteRecibidoDto
 import com.example.eyesofterapp.model.RestablecerPasswordDto
@@ -72,10 +74,38 @@ fun Route.authRoutes(servicios: Servicios) {
 /** Lo que regresan los dos inicios de sesión (contraseña y Google): JWT y datos del usuario. */
 private suspend fun respuestaLogin(servicios: Servicios, u: Usuario): LoginResponseDto {
     val requiere = u.rol == RolesIdentity.TUTOR && servicios.consentimientos.aceptado(u.id, servicios.config.versionAviso) == null
+    val perfiles = u.tutorId?.takeIf { u.rol == RolesIdentity.TUTOR }?.let { servicios.usuarios.hijosQueComparten(it) }.orEmpty()
     return LoginResponseDto(
         token = servicios.tokens.crear(u),
-        user = UserDto(username = u.email, fullName = u.nombre, role = u.rolApp, id = u.id, requiereConsentimiento = requiere),
+        user = UserDto(username = u.email, fullName = u.nombre, role = u.rolApp, id = u.id, requiereConsentimiento = requiere,
+            perfiles = perfiles.map { PerfilDto(it.alumnoId, it.nombre, it.grado) }),
     )
+}
+
+/**
+ * POST /api/login/perfil {"alumnoId": 12} con la sesión del TUTOR (cuenta compartida con sus hijos).
+ * Devuelve una sesión nueva con el rol ALUMNO de ese hijo: solo ve lo suyo, no la bandeja ni los
+ * datos del tutor. Para volver a ser tutor hay que iniciar sesión de nuevo con la contraseña.
+ *  - 403 PERFIL_NO_PERMITIDO si no es tutor, ya está en un perfil de alumno, o ese hijo no es suyo
+ *    o no comparte su cuenta.
+ */
+fun Route.perfilRoutes(servicios: Servicios) {
+    post("/api/login/perfil") {
+        val s = call.sesion()
+        val entrada = call.receive<PerfilEntradaDto>()
+        val alumnoId = entrada.alumnoId
+        val tutorId = s.usuario.tutorId?.takeIf { s.usuario.rol == RolesIdentity.TUTOR && !s.usuario.perfilAlumno }
+        val hijo = if (tutorId != null && alumnoId != null) servicios.usuarios.hijoQueComparte(tutorId, alumnoId) else null
+        if (hijo == null) {
+            call.error(HttpStatusCode.Forbidden, "Esa persona no puede entrar con esta cuenta. El tutor lo activa en «Mis hijos».", "PERFIL_NO_PERMITIDO")
+            return@post
+        }
+        servicios.auditoria.registrar(s.email, "ENTRAR_COMO_ALUMNO", "Alumno", hijo.alumnoId, hijo.nombreCompleto, call.ip())
+        call.respond(LoginResponseDto(
+            token = servicios.tokens.crear(s.usuario, hijo.alumnoId),
+            user = UserDto(username = s.email, fullName = hijo.nombreCompleto, role = "ALUMNO", id = s.id, perfilAlumno = true),
+        ))
+    }
 }
 
 sealed interface Autenticacion {
