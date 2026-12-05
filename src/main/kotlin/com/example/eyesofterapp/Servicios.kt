@@ -102,6 +102,8 @@ class Servicios(
 
     /** Altas de alumnos que piden los tutores; Dirección las aprueba en el portal. */
     val solicitudesAlumno = SolicitudAlumnoRepository(db)
+    /** Cómo entra cada hijo a la app (cuenta del tutor, cuenta propia sin correo o ninguna). */
+    val accesoHijos = com.example.eyesofterapp.seguridad.AccesoHijos(db)
 
     /** "Iniciar sesión con Google" de la app y el escritorio (mismas reglas y tabla que el portal). */
     val accesoGoogle = AccesoGoogle(this, usuarios, auditoria, envio,

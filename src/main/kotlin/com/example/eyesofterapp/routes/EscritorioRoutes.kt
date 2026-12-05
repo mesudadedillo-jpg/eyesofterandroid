@@ -177,5 +177,5 @@ private suspend fun ApplicationCall.equipoVinculado(servicios: Servicios): Sesio
 
 private fun ExpedienteRepository.AlumnoEscritorio.toDto() = AlumnoEscritorioDto(
     matricula, nombre, apellidos, nivel, grado, grupo, fechaNacimiento?.toString(), usaLentes,
-    tutorNombre, tutorTelefono, tutorCorreo, tutorParentesco, ultimoTamizaje?.toString(), ultimoSemaforo, casoAbierto,
+    tutorNombre, tutorTelefono, tutorCorreo, tutorParentesco, ultimoTamizaje?.toString(), ultimoSemaforo, casoAbierto, accesoApp,
 )

@@ -72,6 +72,11 @@ data class AlumnoEscritorioDto(
     val ultimoSemaforo: String? = null,
     /** Estado del caso abierto (Abierto / EnSeguimiento): aún no lo atiende un especialista. */
     val casoAbierto: String? = null,
+    /**
+     * Cómo entra el alumno a la app: CUENTA_TUTOR (con la cuenta de su tutor), CUENTA_PROPIA
+     * (usuario propio, sin correo) o NINGUNO. Al alumno nunca se le pide correo ni teléfono.
+     */
+    val accesoApp: String = "NINGUNO",
 )
 
 /** GET /api/escritorio/grupos: grupos de la escuela y avance de la jornada. */

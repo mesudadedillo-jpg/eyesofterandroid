@@ -34,6 +34,8 @@ fun Route.notificacionesRoutes(servicios: Servicios) {
 
         get {
             val sesion = call.sesion()
+            // Hijo con la cuenta del tutor: la bandeja es del tutor (resultados, citas): no se le muestra.
+            if (sesion.usuario.perfilAlumno) { call.respond(BandejaDto(noLeidas = 0, notificaciones = emptyList())); return@get }
             val soloNoLeidas = call.request.queryParameters["soloNoLeidas"].toBoolean()
             val todas = repo.deUsuario(sesion.id)
             val mostradas = if (soloNoLeidas) todas.filter { it.leidaEn == null } else todas
@@ -42,6 +44,7 @@ fun Route.notificacionesRoutes(servicios: Servicios) {
 
         post("/{id}/leida") {
             val sesion = call.sesion()
+            if (sesion.usuario.perfilAlumno) { call.error(HttpStatusCode.NotFound, "Notificación no encontrada"); return@post }
             val id = runCatching { UUID.fromString(call.parameters["id"]) }.getOrNull()
             val marcada = id?.let { repo.marcarLeida(it, sesion.id, servicios.reloj()) }
             if (marcada == null) {
@@ -55,6 +58,7 @@ fun Route.notificacionesRoutes(servicios: Servicios) {
 
         post("/leidas") {
             val sesion = call.sesion()
+            if (sesion.usuario.perfilAlumno) { call.respond(mapOf("marcadas" to 0)); return@post }
             call.respond(mapOf("marcadas" to repo.marcarTodasLeidas(sesion.id, servicios.reloj())))
         }
 

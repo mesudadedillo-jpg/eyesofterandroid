@@ -129,8 +129,8 @@ pases, citas, comprobantes, avisos) pertenece a la **escuela del alumno** (`alum
 { "username": "tutor@eyesofter.mx", "password": "Eyesofter123!" }
 ```
 
-`username` es el **correo** de la cuenta (también acepta el nombre de usuario de Identity).
-No distingue mayúsculas.
+`username` es el **correo** de la cuenta o, para un alumno con cuenta propia, su **usuario** (p. ej.
+`ximena.olvera27`; a un menor nunca se le pide correo ni teléfono). No distingue mayúsculas.
 
 | Código | Cuándo | Cuerpo |
 |---|---|---|
@@ -168,6 +168,37 @@ código sirve en los dos. **Es obligatoria para Dirección y Enfermería**; opci
 - La contraseña se verifica contra el hash PBKDF2-HMAC-SHA512 de Identity (C-RC-05).
 - **¿Olvidaste tu contraseña?** (C-RFNN-02): pantalla propia de la app con código al correo o SMS (§3.1).
 - `requiereConsentimiento: true` → antes de cualquier otra cosa, mostrar el aviso de privacidad (§4).
+- `perfiles` (solo tutores): hijos que **entran con la cuenta del tutor** (`[{"alumnoId","nombre","grado"}]`).
+  Si no está vacío, la app pregunta **"¿Quién va a entrar?"** (el tutor o uno de esos hijos; ver §3.2).
+- `perfilAlumno: true` → la sesión es la de un hijo que entró con la cuenta de su tutor.
+
+### 3.2 Alumnos sin correo: perfil en la cuenta del tutor o cuenta propia 🔒
+
+Mismas reglas que el portal (`Servicios/AccesoAlumnos.cs`). Cada alumno entra de una de tres formas:
+
+| Forma | Cómo entra | `accesoApp` en el escritorio |
+|---|---|---|
+| No entra | Su tutor ve todo desde su cuenta | `NINGUNO` |
+| Con la cuenta del tutor (`alumnos.acceso_con_cuenta_tutor`) | Mismo correo y contraseña; al entrar elige "Entrar como {nombre}" | `CUENTA_TUTOR` |
+| Cuenta propia | Usuario y contraseña **sin correo** que crea el tutor o la escuela | `CUENTA_PROPIA` |
+
+**`POST /api/login/perfil`** (con la sesión del tutor) `{"alumnoId": 3}` → **200** `LoginResponseDto` con un token
+nuevo cuyo rol es `ALUMNO` y `perfilAlumno: true`: solo ve los resultados de ese hijo, su bandeja está vacía y no
+registra dispositivos. `{"alumnoId": null}` devuelve la sesión del tutor. **403** `PERFIL_NO_PERMITIDO` si el alumno no
+es suyo o no comparte su cuenta (o si ya es una sesión de alumno: para volver al tutor hay que cerrar sesión). Si el
+tutor deja de compartir, el token del perfil deja de servir (401). Queda en la bitácora (`ENTRAR_COMO_ALUMNO`).
+
+**Acceso de mis hijos** (solo tutores, **403** `SOLO_TUTOR`; un alumno que no es suyo → **404**):
+
+| Ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /api/hijos/acceso` | — | `[{"alumnoId","nombre","grado","conCuentaTutor","usuarioPropio","sugerencia"}]` |
+| `PUT /api/hijos/{id}/acceso` | `{"conCuentaTutor": true}` | 200 `AccesoHijoDto` |
+| `POST /api/hijos/{id}/cuenta` | `{"usuario": "sofia.lopez10", "password": "…"}` | 200 `AccesoHijoDto`; **400** `{"error"}` si el usuario no cumple `^[a-z0-9][a-z0-9._-]{3,29}$`, está ocupado, la contraseña es débil o ya tiene cuenta |
+| `POST /api/hijos/{id}/cuenta/password` | `{"password": "…"}` | 200 (cierra sus sesiones); **400** si no tiene cuenta propia |
+| `DELETE /api/hijos/{id}/cuenta` | — | 200 `AccesoHijoDto`; sus resultados se conservan |
+
+`sugerencia` es un usuario libre del estilo `nombre.apellido` + 2 números que la app puede proponer.
 
 ### 3.1 "¿Olvidaste tu contraseña?" — sin sesión (C-RFNN-02)
 
@@ -527,6 +558,9 @@ Lista de **un** grupo (máx. 80, mismo formato que la búsqueda) para la jornada
 escritorio pasa a los alumnos uno por uno. Faltan parámetros → **400**. Un grupo de otra escuela devuelve `[]`.
 Queda en la bitácora (`VER_GRUPO`).
 
+La búsqueda y la lista del grupo agregan `accesoApp` (`CUENTA_PROPIA`, `CUENTA_TUTOR` o `NINGUNO`, ver §3.2) para
+que Enfermería sepa cómo entra cada alumno a la app.
+
 ---
 
 ## Reglas que comparten el portal y el servidor
@@ -554,6 +588,7 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-05 (b) | **Alumnos sin correo.** Login con correo **o usuario**. `UserDto` agrega `perfiles` y `perfilAlumno`. Nuevas `POST /api/login/perfil` y `/api/hijos/*` (§3.2). El escritorio recibe `accesoApp`. La sesión de un hijo no tiene bandeja ni registra dispositivos. |
 | 2026-12-05 | **Escritorio: vinculación con la sesión.** Nueva `POST /api/escritorio/vinculaciones/sesion`: el personal que ya inició sesión en el escritorio lo conecta a su escuela sin abrir el navegador. |
 | 2026-12-02 | **Registro de tutores desde la app** (siempre con el rol Tutor). Nuevas sin sesión: `GET /api/registro/planteles`, `POST /api/registro`, `/api/registro/verificar` y `/api/registro/reenviar` (código de 6 dígitos al correo, 15 min, 1 por minuto y 5 por hora). Login: **403** `CORREO_POR_VERIFICAR` si la contraseña es correcta y falta confirmar el correo. Con sesión de tutor: `GET`/`POST /api/solicitudes-alumno` (máx. 10 pendientes, **429** `DEMASIADAS_SOLICITUDES`); Dirección las aprueba en el portal. Detalle completo: `eyesofterweb/docs/REGISTRO_TUTORES.md`. |
 | 2026-11-24 | **Dos pasos solo obligatorio para Dirección** (`ACTIVAR_2FA` ya no aplica a Enfermería; para los demás roles es opcional). **Escritorio:** la búsqueda de alumnos trae fecha de nacimiento, tutor y estado del seguimiento (campos opcionales, compatibles con escritorios anteriores); nuevas `GET /api/escritorio/grupos` y `GET /api/escritorio/grupo` para la jornada por grupo. |

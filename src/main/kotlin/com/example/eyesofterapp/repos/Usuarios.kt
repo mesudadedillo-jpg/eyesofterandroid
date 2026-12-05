@@ -55,6 +55,11 @@ data class Usuario(
      * No puede iniciar sesión (ni aquí ni en el portal) hasta confirmarlo. Ver VerificacionCorreo.
      */
     val correoPorVerificar: Boolean = false,
+    /**
+     * true = es la cuenta de un TUTOR usada "como su hijo" (cuenta compartida, ver /api/login/perfil):
+     * la sesión tiene solo el rol Alumno de ese hijo. No ve la bandeja ni registra el teléfono del tutor.
+     */
+    val perfilAlumno: Boolean = false,
 ) {
     val esPersonal: Boolean get() = rol == RolesIdentity.DIRECCION || rol == RolesIdentity.ENFERMERIA
 
@@ -76,6 +81,11 @@ data class Usuario(
     }
 }
 
+/** Un hijo que entra con la cuenta de su tutor. */
+data class PerfilAlumno(val alumnoId: Int, val nombre: String, val apellidos: String, val grado: String) {
+    val nombreCompleto get() = "$nombre $apellidos"
+}
+
 class Credenciales(val usuario: Usuario, val passwordHash: String?, val bloqueadaHasta: Instant?, val bloqueoHabilitado: Boolean)
 
 /**
@@ -87,7 +97,7 @@ class Credenciales(val usuario: Usuario, val passwordHash: String?, val bloquead
 class UsuarioRepository(private val db: BaseDeDatos) {
 
     private val select = """
-        select u.id, u.email, u.nombre_completo, u.tutor_id, u.alumno_id, u.clinica_id, u.activo, u.security_stamp,
+        select u.id, u.email, u.user_name, u.nombre_completo, u.tutor_id, u.alumno_id, u.clinica_id, u.activo, u.security_stamp,
                u.password_hash, u.lockout_end, u.lockout_enabled, u.administrador_global, u.two_factor_enabled,
                u.correo_por_verificar,
                array(select up.plantel_id from usuario_planteles up where up.usuario_id = u.id order by up.plantel_id) as planteles,
@@ -96,7 +106,8 @@ class UsuarioRepository(private val db: BaseDeDatos) {
     """.trimIndent()
 
     private fun usuario(rs: ResultSet) = Usuario(
-        id = rs.getString("id"), email = rs.getString("email") ?: "", nombre = rs.getString("nombre_completo"),
+        // Las cuentas propias de alumno no tienen correo: se identifican con su usuario.
+        id = rs.getString("id"), email = rs.getString("email") ?: rs.getString("user_name") ?: "", nombre = rs.getString("nombre_completo"),
         rol = rs.getString("rol") ?: "", tutorId = rs.entero("tutor_id"), alumnoId = rs.entero("alumno_id"),
         clinicaId = rs.entero("clinica_id"), activo = rs.getBoolean("activo"), sello = rs.getString("security_stamp"),
         administradorGlobal = rs.getBoolean("administrador_global"), dosPasos = rs.getBoolean("two_factor_enabled"),
@@ -113,6 +124,22 @@ class UsuarioRepository(private val db: BaseDeDatos) {
     }
 
     suspend fun porId(id: String): Usuario? = db.leer { c -> c.uno("$select where u.id = ?", id, fila = ::usuario) }
+
+    /** Hijos del tutor que entran con su cuenta (alumnos.acceso_con_cuenta_tutor, lo marca el tutor o la escuela). */
+    suspend fun hijosQueComparten(tutorId: Int): List<PerfilAlumno> = db.leer { c ->
+        c.lista("$selectPerfil where a.tutor_id = ? and a.acceso_con_cuenta_tutor and not a.egresado order by a.nombre", tutorId, fila = ::perfil)
+    }
+
+    /** Ese hijo, si es del tutor y comparte su cuenta. null = no (o ya no) puede entrar como él. */
+    suspend fun hijoQueComparte(tutorId: Int, alumnoId: Int): PerfilAlumno? = db.leer { c ->
+        c.uno("$selectPerfil where a.tutor_id = ? and a.id = ? and a.acceso_con_cuenta_tutor and not a.egresado", tutorId, alumnoId, fila = ::perfil)
+    }
+
+    private val selectPerfil = "select a.id, a.nombre, a.apellidos, a.grado, a.grupo, a.nivel from alumnos a"
+    private fun perfil(rs: ResultSet) = PerfilAlumno(
+        rs.getInt("id"), rs.getString("nombre"), rs.getString("apellidos"),
+        "${rs.getInt("grado")}° ${rs.getString("grupo")} · ${rs.getString("nivel")}",
+    )
 
     /** Igual que [credenciales] pero por Id (lo usa el inicio con Google para revisar el bloqueo). */
     suspend fun credencialesPorId(id: String): Credenciales? = db.leer { c ->

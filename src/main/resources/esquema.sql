@@ -1306,3 +1306,21 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205011434_AccesoAlumnoConTutor') THEN
+    ALTER TABLE alumnos ADD acceso_con_cuenta_tutor boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "migration_id" = '20261205011434_AccesoAlumnoConTutor') THEN
+    INSERT INTO "__EFMigrationsHistory" (migration_id, product_version)
+    VALUES ('20261205011434_AccesoAlumnoConTutor', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

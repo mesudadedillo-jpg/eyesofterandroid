@@ -49,7 +49,23 @@ data class UserDto(
     val id: String = "",
     /** true = es tutor y no ha aceptado la versión vigente del aviso de privacidad (C-RC-08). */
     val requiereConsentimiento: Boolean = false,
+    /**
+     * Hijos que entran con esta cuenta de tutor. Si no está vacío, la app pregunta
+     * "¿Quién va a entrar?" (el tutor o uno de ellos) y, para un hijo, pide su sesión con
+     * POST /api/login/perfil. Vacío para todos los demás.
+     */
+    val perfiles: List<PerfilDto> = emptyList(),
+    /** true = sesión de un hijo con la cuenta de su tutor (role = ALUMNO). */
+    val perfilAlumno: Boolean = false,
 )
+
+/** Un hijo que comparte la cuenta del tutor. */
+@Serializable
+data class PerfilDto(val alumnoId: Int, val nombre: String, val grado: String)
+
+/** POST /api/login/perfil: entrar como ese hijo (o como tutor con alumnoId = null). */
+@Serializable
+data class PerfilEntradaDto(val alumnoId: Int? = null)
 
 /** Lo que el servidor responde cuando el login es correcto. */
 @Serializable
@@ -103,3 +119,25 @@ data class CodigoSolicitadoDto(
 /** POST /api/recuperar/restablecer. */
 @Serializable
 data class RestablecerPasswordDto(val cuenta: String, val codigo: String, val password: String)
+
+/** GET /api/hijos/acceso: cómo entra cada hijo del tutor a la app. */
+@Serializable
+data class AccesoHijoDto(
+    val alumnoId: Int,
+    val nombre: String,
+    val grado: String,
+    /** Entra con la cuenta del tutor (al iniciar sesión se elige el perfil). */
+    val conCuentaTutor: Boolean,
+    /** Usuario de su cuenta propia; null si no tiene. Nunca lleva correo. */
+    val usuarioPropio: String? = null,
+    /** Usuario sugerido para crearle su cuenta. */
+    val sugerencia: String = "",
+)
+
+/** PUT /api/hijos/{id}/acceso. */
+@Serializable
+data class CambiarAccesoHijoDto(val conCuentaTutor: Boolean)
+
+/** POST /api/hijos/{id}/cuenta (usuario + contraseña) y POST /api/hijos/{id}/cuenta/password (solo contraseña). */
+@Serializable
+data class CuentaHijoDto(val usuario: String = "", val password: String)
