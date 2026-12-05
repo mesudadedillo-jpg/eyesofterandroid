@@ -6,6 +6,7 @@ import com.example.eyesofterapp.model.VinculacionEntradaDto
 import com.example.eyesofterapp.model.VinculacionEstadoDto
 import com.example.eyesofterapp.model.VinculacionEstadoEntradaDto
 import com.example.eyesofterapp.seguridad.Vinculaciones
+import com.example.eyesofterapp.plugins.sesion
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -193,3 +194,37 @@ $cuerpo
 </main></body>
 </html>
 """.trimIndent()
+
+/**
+ * `POST /api/escritorio/vinculaciones/sesion` — vincular el equipo con la cuenta con la que YA se
+ * inició sesión en el escritorio (`Authorization: Bearer <token de /api/login>`).
+ *
+ * Es lo mismo que aprobar en el navegador, pero sin volver a escribir correo, contraseña y código:
+ * ese login ya pasó por las mismas reglas (bloqueo, cuenta activa, dos pasos). Solo Dirección o
+ * Enfermería de una escuela (no el administrador global ni cuentas sin escuela).
+ */
+fun Route.vinculacionSesionRoutes(servicios: Servicios) {
+    post("/api/escritorio/vinculaciones/sesion") {
+        val u = call.sesion().usuario
+        val e = runCatching { call.receive<VinculacionEntradaDto>() }.getOrElse { VinculacionEntradaDto() }
+        val equipo = e.equipo.trim().filter { !it.isISOControl() }.take(60).ifBlank { "Equipo de escritorio" }
+        if (!u.esPersonal) {
+            servicios.auditoria.registrar(u.email, "VINCULAR_EQUIPO", detalle = "Rechazado (sesión): la cuenta no es de Dirección ni Enfermería (equipo $equipo)",
+                ip = call.ip(), origen = "escritorio", exito = false)
+            call.error(HttpStatusCode.Forbidden, "Solo Dirección o Enfermería pueden vincular un equipo de escritorio.", "ROL_NO_PERMITIDO")
+            return@post
+        }
+        if (u.alcance == null || u.planteles.isEmpty()) {
+            servicios.auditoria.registrar(u.email, "VINCULAR_EQUIPO", detalle = "Rechazado (sesión): administrador global o cuenta sin escuela (equipo $equipo)",
+                ip = call.ip(), origen = "escritorio", exito = false)
+            call.error(HttpStatusCode.Forbidden,
+                if (u.alcance == null) "El administrador global ve todas las escuelas: vincula el equipo con una cuenta de Dirección o Enfermería de la escuela donde se usará."
+                else "Tu cuenta no tiene escuela asignada. Pide a Dirección que te asigne una en el portal (Usuarios → Editar).",
+                if (u.alcance == null) "ADMINISTRADOR_GLOBAL" else "SIN_ESCUELA")
+            return@post
+        }
+        servicios.auditoria.registrar(u.email, "VINCULAR_EQUIPO", detalle = "Equipo «$equipo» (con la sesión del escritorio)", ip = call.ip(), origen = "escritorio",
+            plantelId = u.planteles.singleOrNull())
+        call.respond(HttpStatusCode.OK, VinculacionEstadoDto("APROBADA", servicios.tokens.crearEscritorio(u, equipo), u.email, u.nombre, equipo))
+    }
+}

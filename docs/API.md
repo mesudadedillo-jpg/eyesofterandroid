@@ -63,7 +63,7 @@ En producción solo HTTPS (TLS 1.2+, lo pone Railway; C-RC-03). La app de releas
 |---|---|---|
 | Nadie | — | `GET /`, `GET /salud`, `POST /api/login`, `POST /api/login/google`, `GET /opticas/cercanas`, `GET /api/clinicas`, `POST /api/reportes` |
 | La app (con sesión) | `Authorization: Bearer <token>` con el `token` del login | Todo lo demás bajo `/api/` |
-| Nadie (vinculación) | — | `POST /api/escritorio/vinculaciones`, `POST /api/escritorio/vinculaciones/estado`, `GET/POST /escritorio/vincular` (página web) |
+| Nadie (vinculación) | — | `POST /api/escritorio/vinculaciones`, `POST /api/escritorio/vinculaciones/estado`, `GET/POST /escritorio/vincular` (página web); con sesión de Dirección/Enfermería: `POST /api/escritorio/vinculaciones/sesion` |
 | Equipo de escritorio vinculado | `Authorization: Bearer <token del equipo>` (§13). **No** sirve el token de la app, ni el del equipo en las rutas de la app | Resto de `/api/escritorio/...` |
 
 **401** `{"error": "Sesión inválida o vencida. Inicia sesión de nuevo."}` cuando: no hay token, venció
@@ -458,6 +458,14 @@ cuando una tele pide "entra a esta página y escribe el código":
    (el token se entrega **una sola vez**) · **410** `{"codigo":"VINCULACION_EXPIRADA"}` si venció o ya se usó.
 4. Desde ahí, todas las rutas de abajo llevan `Authorization: Bearer <token del equipo>`.
 
+**Atajo con la sesión (sin navegador).** Si en el escritorio ya se entró con la cuenta del portal
+(`POST /api/login`, con su código de dos pasos si lo pide), el equipo se vincula con esa misma sesión:
+`POST /api/escritorio/vinculaciones/sesion` con `Authorization: Bearer <token de sesión>` y
+`{"equipo": "Enfermería PC1"}` → **200** `{"estado":"APROBADA","token":"…","usuario":"…","nombre":"…","equipo":"…"}`.
+**401** sin sesión (o con un token de equipo) · **403** `ROL_NO_PERMITIDO` (no es Dirección ni Enfermería) ·
+**403** `ADMINISTRADOR_GLOBAL` (no tiene escuela fija: use una cuenta asignada a la escuela) ·
+**403** `SIN_ESCUELA`. Queda en la bitácora (`VINCULAR_EQUIPO`). El escritorio lo hace solo al iniciar sesión.
+
 El equipo trabaja con las **escuelas de la cuenta que lo aprobó**: solo busca y envía alumnos de ellas.
 Las solicitudes se guardan en la tabla `vinculaciones_escritorio` (solo la huella SHA-256 del secreto),
 así que funciona aunque haya varias instancias del servidor.
@@ -546,6 +554,7 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-05 | **Escritorio: vinculación con la sesión.** Nueva `POST /api/escritorio/vinculaciones/sesion`: el personal que ya inició sesión en el escritorio lo conecta a su escuela sin abrir el navegador. |
 | 2026-12-02 | **Registro de tutores desde la app** (siempre con el rol Tutor). Nuevas sin sesión: `GET /api/registro/planteles`, `POST /api/registro`, `/api/registro/verificar` y `/api/registro/reenviar` (código de 6 dígitos al correo, 15 min, 1 por minuto y 5 por hora). Login: **403** `CORREO_POR_VERIFICAR` si la contraseña es correcta y falta confirmar el correo. Con sesión de tutor: `GET`/`POST /api/solicitudes-alumno` (máx. 10 pendientes, **429** `DEMASIADAS_SOLICITUDES`); Dirección las aprueba en el portal. Detalle completo: `eyesofterweb/docs/REGISTRO_TUTORES.md`. |
 | 2026-11-24 | **Dos pasos solo obligatorio para Dirección** (`ACTIVAR_2FA` ya no aplica a Enfermería; para los demás roles es opcional). **Escritorio:** la búsqueda de alumnos trae fecha de nacimiento, tutor y estado del seguimiento (campos opcionales, compatibles con escritorios anteriores); nuevas `GET /api/escritorio/grupos` y `GET /api/escritorio/grupo` para la jornada por grupo. |
 | 2026-11-21 (c) | **Seguridad.** `LoginRequestDto` agrega `codigo` (verificación en dos pasos); nuevos `REQUIERE_2FA`, `CODIGO_2FA_INVALIDO` (401) y `ACTIVAR_2FA` (403). La página de vinculación del escritorio pide el código. Token del personal: 12 h. Cabecera HSTS. |

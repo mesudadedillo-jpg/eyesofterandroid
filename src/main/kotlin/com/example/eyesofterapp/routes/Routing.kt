@@ -44,6 +44,7 @@ fun Application.configureRouting(servicios: Servicios) {
             tamizajesRoutes(servicios)      // /api/tamizajes...
             comprobantesRoutes(servicios)   // /api/comprobantes...
             solicitudesAlumnoRoutes(servicios) // /api/solicitudes-alumno (el tutor pide el alta de su alumno)
+            vinculacionSesionRoutes(servicios) // POST /api/escritorio/vinculaciones/sesion (vincular con la sesión del escritorio)
         }
     }
 }
