@@ -205,6 +205,8 @@ class RegistroTest {
     private val luis = SolicitudAlumnoEntradaDto(
         plantelId = 1, nombre = " Luis ", apellidos = "López", fechaNacimiento = "2017-03-25",
         nivel = "Primaria", grado = 4, grupo = "b", usaLentes = false,
+        curp = "LOLU170325HHGPSSA1",
+        edad = java.time.Period.between(java.time.LocalDate.of(2017, 3, 25), java.time.LocalDate.now(java.time.ZoneId.of("America/Mexico_City"))).years,
     )
 
     private suspend fun HttpClient.solicitar(token: String, e: SolicitudAlumnoEntradaDto = luis): HttpResponse =
@@ -247,6 +249,9 @@ class RegistroTest {
             luis.copy(grupo = "G"),
             luis.copy(plantelId = 99),
             luis.copy(nombre = "L"),
+            luis.copy(curp = ""),                                               // la CURP es obligatoria
+            luis.copy(edad = null),                                             // la edad también
+            luis.copy(edad = 3),                                                // y debe coincidir con la CURP
         ).forEach {
             val r = client.solicitar(token, it)
             assertEquals(HttpStatusCode.BadRequest, r.status, "Debió rechazar $it")

@@ -110,9 +110,10 @@ class SolicitudAlumnoRepository(private val db: BaseDeDatos) {
                 e.nivel == "Secundaria" && e.grado > 3 -> "En secundaria el grado solo puede ser 1, 2 o 3."
                 e.grupo !in GRUPOS -> "El grupo debe ser una letra de la A a la F."
                 e.plantelId <= 0 -> "Elige la escuela."
-                e.curp.isNotEmpty() && !Curp.esValida(e.curp) -> Curp.MENSAJE_FORMATO
+                e.curp.isEmpty() -> Curp.MENSAJE_OBLIGATORIA
+                !Curp.esValida(e.curp) -> Curp.MENSAJE_FORMATO
                 Curp.fechaNacimiento(e.curp)?.let { it != nacimiento } == true -> "La fecha de nacimiento no coincide con la CURP."
-                else -> null
+                else -> Curp.problemaEdad(e.edad, nacimiento, hoy)
             }
         }
     }

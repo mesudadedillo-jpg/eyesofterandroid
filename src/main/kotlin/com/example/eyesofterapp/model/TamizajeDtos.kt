@@ -84,7 +84,7 @@ data class AlumnoEscritorioDto(
 
 /**
  * POST /api/escritorio/alumnos: el escritorio registra en el portal al alumno que capturó.
- * Basta CURP, nombre, apellidos, nivel, grado y grupo; la fecha sale de la CURP si no se manda.
+ * Se piden CURP, edad, nombre, apellidos, nivel, grado y grupo; la fecha sale de la CURP si no se manda.
  * El tutor es opcional (se asigna después en el portal o en otro envío).
  */
 @Serializable
@@ -94,6 +94,8 @@ data class AlumnoAltaEscritorioDto(
     val apellidos: String,
     /** AAAA-MM-DD; debe coincidir con la CURP. */
     val fechaNacimiento: String? = null,
+    /** Edad en años cumplidos. Obligatoria; debe coincidir con la CURP. */
+    val edad: Int? = null,
     val nivel: String,
     val grado: Int,
     val grupo: String,

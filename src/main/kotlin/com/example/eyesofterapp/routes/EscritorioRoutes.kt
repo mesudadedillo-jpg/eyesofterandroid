@@ -156,6 +156,7 @@ fun Route.escritorioRoutes(servicios: Servicios) {
             fecha == null -> "fechaNacimiento debe tener el formato AAAA-MM-DD"
             fechaCurp != null && fecha != fechaCurp -> "La fecha de nacimiento no coincide con la CURP (la CURP dice $fechaCurp)."
             Period.between(fecha, hoy).years !in 5..17 -> "La edad del alumno debe estar entre 5 y 17 años."
+            Curp.problemaEdad(e.edad, fecha, hoy) != null -> Curp.problemaEdad(e.edad, fecha, hoy)
             nivel == null -> "nivel debe ser Primaria o Secundaria"
             e.grado !in 1..(if (nivel == "Secundaria") 3 else 6) -> "El grado no corresponde al nivel."
             !Regex("^[A-F]$").matches(grupo) -> "El grupo debe ser una letra de la A a la F."

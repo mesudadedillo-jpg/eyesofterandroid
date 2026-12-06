@@ -544,12 +544,13 @@ creciente; como el folio es idempotente, reenviar nunca duplica. Si sigue fallan
 
 ### `POST /api/escritorio/alumnos` — registrar al alumno capturado en el escritorio
 
-Basta **CURP, nombre, apellidos, nivel, grado y grupo**. La fecha sale de la CURP (si se manda, debe coincidir). El
+Se piden **CURP, edad, nombre, apellidos, nivel, grado y grupo**. La fecha sale de la CURP (si se manda, debe coincidir) y la
+**edad** (años cumplidos) es obligatoria y debe coincidir con esa fecha. El
 **tutor es opcional**: si aún no se sabe, el alumno queda "Aún sin tutor" y se le asigna después (en el portal o en
 otro envío). La matrícula vacía se genera con la CURP: 4 letras + AAMM + 4 números, única en la escuela.
 
 ```json
-{ "curp": "RUPL170823MHGZRCA4", "nombre": "Lucía", "apellidos": "Ruiz Pérez", "nivel": "Primaria", "grado": 3, "grupo": "A",
+{ "curp": "RUPL170823MHGZRCA4", "edad": 9, "nombre": "Lucía", "apellidos": "Ruiz Pérez", "nivel": "Primaria", "grado": 3, "grupo": "A",
   "usaLentes": false, "matricula": null, "plantelId": null,
   "tutor": { "nombre": "Laura", "apellidos": "Ruiz Pérez", "telefono": "7711234567", "correo": null, "parentesco": "Madre" } }
 ```
@@ -558,7 +559,7 @@ otro envío). La matrícula vacía se genera con la CURP: 4 letras + AAMM + 4 n�
 |---|---|
 | **201** | Se creó: `{"alumno": {…mismo formato que la búsqueda, con "curp"}, "creado": true, "tutorAsignado": true}` |
 | **200** | Ya existía (por CURP, o por matrícula + fecha de nacimiento si en el portal aún no tenía CURP). **No se pisa nada**: solo se completa la CURP y, si no tenía tutor, se le asigna el enviado (`tutorAsignado`) |
-| **400** | Mismas reglas que el portal: CURP, nombre (2–80), apellidos (2–100), fecha = CURP, edad 5–17, nivel/grado, grupo A–F, teléfono del tutor de 10 dígitos, correo válido, matrícula nueva de 6–12 letras/números |
+| **400** | Mismas reglas que el portal: CURP, edad obligatoria y igual a la de la CURP, nombre (2–80), apellidos (2–100), fecha = CURP, edad 5–17, nivel/grado, grupo A–F, teléfono del tutor de 10 dígitos, correo válido, matrícula nueva de 6–12 letras/números |
 | **409** | `CURP_EN_OTRA_ESCUELA` (no se dice cuál), `ESCUELA_AMBIGUA` (la cuenta ve varias escuelas: manda `plantelId`), `MATRICULA_OCUPADA` |
 
 Hermanos: si en la escuela ya hay un tutor con el mismo nombre, apellidos y teléfono, se reutiliza. El teléfono y el correo
@@ -617,6 +618,7 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-06 | **CURP y edad obligatorias en todo el ecosistema.** `POST /api/escritorio/alumnos` y `POST /api/solicitudes-alumno` agregan `edad` (entero, años cumplidos): obligatoria y debe coincidir con la fecha de nacimiento de la CURP (**400** si falta o no coincide). En `POST /api/solicitudes-alumno` la `curp` pasa a ser **obligatoria** (antes era opcional para apps anteriores). |
 | 2026-12-05 (c) | **CURP y tutor opcional.** Nueva `POST /api/escritorio/alumnos` (alta por CURP, tutor opcional, matrícula generada). `POST /api/escritorio/tamizajes` acepta `curp` en lugar de `matricula`. La búsqueda y la lista del grupo agregan `curp` y buscan por CURP. `POST /api/solicitudes-alumno` acepta `curp` (opcional para apps anteriores; si viene, se valida). En la base: `alumnos.curp` (única), `alumnos.tutor_id` admite null, `solicitudes_alumno.curp`. |
 | 2026-12-05 (b) | **Alumnos sin correo.** Login con correo **o usuario**. `UserDto` agrega `perfiles` y `perfilAlumno`. Nuevas `POST /api/login/perfil` y `/api/hijos/*` (§3.2). El escritorio recibe `accesoApp`. La sesión de un hijo no tiene bandeja ni registra dispositivos. |
 | 2026-12-05 | **Escritorio: vinculación con la sesión.** Nueva `POST /api/escritorio/vinculaciones/sesion`: el personal que ya inició sesión en el escritorio lo conecta a su escuela sin abrir el navegador. |

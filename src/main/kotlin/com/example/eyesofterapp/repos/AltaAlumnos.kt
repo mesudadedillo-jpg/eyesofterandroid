@@ -30,6 +30,21 @@ object Curp {
         val siglo = if (c[16].isDigit()) 1900 else 2000
         return runCatching { LocalDate.of(siglo + c.substring(4, 6).toInt(), c.substring(6, 8).toInt(), c.substring(8, 10).toInt()) }.getOrNull()
     }
+
+    const val MENSAJE_OBLIGATORIA = "La CURP del alumno es obligatoria."
+
+    /**
+     * La edad se pide siempre junto con la CURP (portal, app y escritorio) y debe coincidir con
+     * los años cumplidos a [hoy] según la fecha de nacimiento. Devuelve el problema o null.
+     */
+    fun problemaEdad(edad: Int?, nacimiento: LocalDate, hoy: LocalDate): String? {
+        val real = java.time.Period.between(nacimiento, hoy).years
+        return when {
+            edad == null -> "Escribe la edad del alumno (en años)."
+            edad != real -> "La edad no coincide con la fecha de nacimiento de la CURP: debe ser $real años."
+            else -> null
+        }
+    }
 }
 
 /** Alumno que manda el escritorio para registrarlo en el portal (POST /api/escritorio/alumnos). */

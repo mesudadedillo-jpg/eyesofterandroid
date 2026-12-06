@@ -35,9 +35,12 @@ class AltaAlumnosEscritorioTest {
     private val servicios = serviciosPrueba(RelojFalso())
     private val token: String by lazy { kotlinx.coroutines.runBlocking { servicios.tokenEscritorio() } }
     private val hoy = LocalDate.now(ZoneId.of("America/Mexico_City")).toString()
+    /** Años cumplidos hoy (en México) por quien nació en [fecha]. */
+    private fun edad(fecha: String) = java.time.Period.between(LocalDate.parse(fecha), LocalDate.now(ZoneId.of("America/Mexico_City"))).years
 
     private val lucia = AlumnoAltaEscritorioDto(
         curp = "RUPL170823MHGZRCA4", nombre = "Lucía", apellidos = "Ruiz Pérez", nivel = "Primaria", grado = 3, grupo = "a",
+        edad = edad("2017-08-23"),
     )
     private val laura = TutorAltaEscritorioDto("Laura", "Ruiz Pérez", "771 123 4567", parentesco = "Madre")
 
@@ -46,13 +49,15 @@ class AltaAlumnosEscritorioTest {
     }
 
     @Test
-    fun laSolicitudDeLaAppRevisaLaCurpSiLaTrae() {
+    fun laSolicitudDeLaAppPideCurpYEdad() {
         val hoyMx = LocalDate.now(ZoneId.of("America/Mexico_City"))
-        val base = com.example.eyesofterapp.model.SolicitudAlumnoEntradaDto(1, "Lucía", "Ruiz Pérez", "2017-08-23", "Primaria", 3, "A")
+        val base = com.example.eyesofterapp.model.SolicitudAlumnoEntradaDto(1, "Lucía", "Ruiz Pérez", "2017-08-23", "Primaria", 3, "A", edad = edad("2017-08-23"))
         val limpiar = com.example.eyesofterapp.repos.SolicitudAlumnoRepository.Companion::limpiar
         val validar = com.example.eyesofterapp.repos.SolicitudAlumnoRepository.Companion::validar
-        assertNull(validar(limpiar(base), hoyMx))                                            // app anterior, sin CURP
+        assertEquals(Curp.MENSAJE_OBLIGATORIA, validar(limpiar(base), hoyMx))               // sin CURP ya no se acepta
         assertNull(validar(limpiar(base.copy(curp = " rupl170823mhgzrca4 ")), hoyMx))
+        assertTrue(validar(limpiar(base.copy(curp = "RUPL170823MHGZRCA4", edad = null)), hoyMx)!!.contains("edad"))
+        assertTrue(validar(limpiar(base.copy(curp = "RUPL170823MHGZRCA4", edad = edad("2017-08-23") + 1)), hoyMx)!!.contains("no coincide"))
         assertEquals(Curp.MENSAJE_FORMATO, validar(limpiar(base.copy(curp = "XYZ")), hoyMx))
         assertTrue(validar(limpiar(base.copy(curp = "RUPL170824MHGZRCA4")), hoyMx)!!.contains("no coincide"))
     }
@@ -113,7 +118,7 @@ class AltaAlumnosEscritorioTest {
     fun unAlumnoDelPortalSinCurpSeReconocePorMatricula() = testApplication {
         val client = servidor(servicios)
         // Ana (A001) se capturó en el portal antes de pedir CURP.
-        val r = client.alta(AlumnoAltaEscritorioDto("LOAA170301MHGPXNA1", "Ana", "López", null, "Primaria", 3, "B", matricula = "a001", tutor = laura))
+        val r = client.alta(AlumnoAltaEscritorioDto("LOAA170301MHGPXNA1", "Ana", "López", null, edad("2017-03-01"), "Primaria", 3, "B", matricula = "a001", tutor = laura))
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
         val dto = r.body<AlumnoAltaRespuestaDto>()
         assertFalse(dto.creado)
@@ -126,7 +131,7 @@ class AltaAlumnosEscritorioTest {
     fun laCurpDeOtraEscuelaNoSeTocaNiSeMuestra() = testApplication {
         val client = servidor(servicios)
         BasePrueba.ejecutar("update alumnos set curp = 'VABR120211HHGRRNA5' where id = 4")
-        val r = client.alta(AlumnoAltaEscritorioDto("VABR120211HHGRRNA5", "Bruno", "Vargas", null, "Secundaria", 2, "B", tutor = laura))
+        val r = client.alta(AlumnoAltaEscritorioDto("VABR120211HHGRRNA5", "Bruno", "Vargas", null, edad("2012-02-11"), "Secundaria", 2, "B", tutor = laura))
         assertEquals(HttpStatusCode.Conflict, r.status)
         assertTrue(r.bodyAsText().contains("CURP_EN_OTRA_ESCUELA"))
         assertEquals(3, BasePrueba.cuenta("select tutor_id from alumnos where id = 4"))
@@ -137,6 +142,8 @@ class AltaAlumnosEscritorioTest {
         val client = servidor(servicios)
         assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(curp = "NO-ES-CURP")).status)
         assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(fechaNacimiento = "2017-08-24")).status)   // no coincide con la CURP
+        assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(edad = null)).status)   // la edad es obligatoria
+        assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(edad = lucia.edad!! + 1)).status)   // y debe coincidir con la CURP
         assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(nivel = "Secundaria", grado = 4)).status)
         assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(grupo = "Z")).status)
         assertEquals(HttpStatusCode.BadRequest, client.alta(lucia.copy(tutor = laura.copy(telefono = "123"))).status)
