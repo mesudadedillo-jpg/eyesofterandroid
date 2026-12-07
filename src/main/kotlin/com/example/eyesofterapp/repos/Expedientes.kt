@@ -390,6 +390,7 @@ class ExpedienteRepository(private val db: BaseDeDatos, private val cifrado: Cif
     )
 
     data class GrupoEscritorio(val nivel: String, val grado: Int, val grupo: String, val alumnos: Int, val evaluados: Int)
+    data class EscuelaEscritorio(val id: Int, val nombre: String, val alumnos: Int)
 
     private val selectAlumnoEscritorio = """
         select a.matricula, a.curp, a.nombre, a.apellidos, a.nivel, a.grado, a.grupo, a.fecha_nacimiento, a.usa_lentes,
@@ -427,6 +428,18 @@ class ExpedienteRepository(private val db: BaseDeDatos, private val cifrado: Cif
                and (?::int[] is null or a.plantel_id = any(?::int[])) order by a.grado, a.grupo, a.apellidos limit ?""", q, q, q, alcance, alcance, limite,
             fila = ::alumnoEscritorio
         )
+    }
+
+    /**
+     * Escuelas con las que trabaja un equipo (las de quien lo vinculó) y cuántos alumnos tiene
+     * cada una en el portal. Sirve para que el escritorio explique por qué no ve datos
+     * (p. ej. "su escuela aún no tiene alumnos" o "la cuenta no tiene escuela").
+     */
+    suspend fun escuelas(alcance: IntArray?): List<EscuelaEscritorio> = db.leer { c ->
+        c.lista(
+            """select p.id, p.nombre, (select count(*) from alumnos a where a.plantel_id = p.id) as alumnos
+                 from planteles p where (?::int[] is null or p.id = any(?::int[])) order by p.nombre""", alcance, alcance
+        ) { EscuelaEscritorio(it.getInt("id"), it.getString("nombre"), it.getInt("alumnos")) }
     }
 
     /** Grupos de la escuela con cuántos alumnos ya tienen tamizaje desde [desde] (jornada escolar). */

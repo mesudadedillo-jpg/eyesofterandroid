@@ -3,6 +3,7 @@ package com.example.eyesofterapp.routes
 import com.example.eyesofterapp.Servicios
 import com.example.eyesofterapp.model.AlumnoEscritorioDto
 import com.example.eyesofterapp.model.EquipoEscritorioDto
+import com.example.eyesofterapp.model.EscuelaEscritorioDto
 import com.example.eyesofterapp.model.GrupoEscritorioDto
 import com.example.eyesofterapp.repos.ExpedienteRepository
 import com.example.eyesofterapp.plugins.SesionEscritorio
@@ -229,7 +230,8 @@ fun Route.escritorioRoutes(servicios: Servicios) {
 
     get("/api/escritorio/equipo") {
         val equipo = call.equipoVinculado(servicios) ?: return@get
-        call.respond(EquipoEscritorioDto(equipo.equipo, equipo.usuario.email, equipo.usuario.nombre, equipo.usuario.rolApp))
+        val escuelas = servicios.expedientes.escuelas(equipo.usuario.alcance).map { EscuelaEscritorioDto(it.id, it.nombre, it.alumnos) }
+        call.respond(EquipoEscritorioDto(equipo.equipo, equipo.usuario.email, equipo.usuario.nombre, equipo.usuario.rolApp, escuelas))
     }
 }
 

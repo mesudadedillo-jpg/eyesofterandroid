@@ -119,6 +119,9 @@ class EscritorioTest {
         // Con ese token el equipo ya trabaja, y la bitácora dice quién lo autorizó.
         val equipo = client.get("/api/escritorio/equipo") { bearerAuth(dto.token!!) }.body<EquipoEscritorioDto>()
         assertEquals("Enfermería PC1", equipo.equipo)
+        // Dice con qué escuela trabaja y cuántos alumnos tiene en el portal (para explicar una pantalla vacía).
+        assertEquals(listOf("Primaria Benito Juárez"), equipo.escuelas.map { it.nombre })
+        assertEquals(BasePrueba.cuenta("select count(*) from alumnos where plantel_id = 1"), equipo.escuelas.single().alumnos)
         assertEquals(HttpStatusCode.Created, client.enviar(tamizaje(), token = dto.token).status)
         assertEquals(1, BasePrueba.cuenta("select count(*) from auditoria where usuario = 'enfermeria@eyesofter.mx' and accion = 'RECIBIR_TAMIZAJE'"))
         assertEquals(1, BasePrueba.cuenta("select count(*) from auditoria where accion = 'VINCULAR_EQUIPO' and exito"))

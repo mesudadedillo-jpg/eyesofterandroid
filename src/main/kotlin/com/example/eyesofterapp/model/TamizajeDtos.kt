@@ -160,7 +160,18 @@ data class VinculacionEstadoDto(
 
 /** GET /api/escritorio/equipo: ¿sigue vinculado este equipo? ¿quién lo autorizó? */
 @Serializable
-data class EquipoEscritorioDto(val equipo: String, val usuario: String, val nombre: String, val rol: String)
+data class EquipoEscritorioDto(
+    val equipo: String,
+    val usuario: String,
+    val nombre: String,
+    val rol: String,
+    /** Escuelas de quien vinculó el equipo, con cuántos alumnos tiene cada una en el portal. */
+    val escuelas: List<EscuelaEscritorioDto> = emptyList(),
+)
+
+/** Una escuela del equipo (GET /api/escritorio/equipo). */
+@Serializable
+data class EscuelaEscritorioDto(val id: Int, val nombre: String, val alumnos: Int)
 
 /** Lo que ve el tutor (C-RFN-06: fecha, semáforo y observaciones, sin diagnóstico). */
 @Serializable
