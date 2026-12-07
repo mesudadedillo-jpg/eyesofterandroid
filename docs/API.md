@@ -509,7 +509,7 @@ Así se retira el acceso a un equipo. Las solicitudes duran 10 minutos.
 
 ### `GET /api/escritorio/equipo`
 
-`{"equipo": "Enfermería PC1", "usuario": "enfermeria@eyesofter.mx", "nombre": "…", "rol": "SUPERVISOR"}` — para "Probar conexión".
+`{"equipo": "Enfermería PC1", "usuario": "enfermeria@eyesofter.mx", "nombre": "…", "rol": "SUPERVISOR", "escuelas": [{"id": 1, "nombre": "Primaria Benito Juárez", "alumnos": 120}]}` — para "Probar conexión" y para que «Portal en vivo» explique una pantalla vacía (escuelas de quien vinculó el equipo y cuántos alumnos tiene cada una en el portal).
 
 ### `POST /api/escritorio/tamizajes` (C-RFN-02)
 
@@ -617,6 +617,7 @@ Si cambias una, cámbiala en los dos (`eyesofterweb/Servicios/Expedientes.cs` y 
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-07 | `GET /api/escritorio/equipo` agrega `escuelas` (id, nombre y número de alumnos de cada escuela del equipo). |
 | 2026-12-05 (c) | **CURP y tutor opcional.** Nueva `POST /api/escritorio/alumnos` (alta por CURP, tutor opcional, matrícula generada). `POST /api/escritorio/tamizajes` acepta `curp` en lugar de `matricula`. La búsqueda y la lista del grupo agregan `curp` y buscan por CURP. `POST /api/solicitudes-alumno` acepta `curp` (opcional para apps anteriores; si viene, se valida). En la base: `alumnos.curp` (única), `alumnos.tutor_id` admite null, `solicitudes_alumno.curp`. |
 | 2026-12-05 (b) | **Alumnos sin correo.** Login con correo **o usuario**. `UserDto` agrega `perfiles` y `perfilAlumno`. Nuevas `POST /api/login/perfil` y `/api/hijos/*` (§3.2). El escritorio recibe `accesoApp`. La sesión de un hijo no tiene bandeja ni registra dispositivos. |
 | 2026-12-05 | **Escritorio: vinculación con la sesión.** Nueva `POST /api/escritorio/vinculaciones/sesion`: el personal que ya inició sesión en el escritorio lo conecta a su escuela sin abrir el navegador. |
